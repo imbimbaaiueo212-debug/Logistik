@@ -9,6 +9,7 @@
         ? 'Perubahan harga jual mengikuti perubahan harga beli dari percetakan. Klik salah satu untuk melihat harga jual lama, baru, dan persentase kenaikannya.'
         : 'Daftar perubahan harga dari percetakan. Klik tanggal berlaku untuk melihat perbandingan harga dan data perubahannya.',
     'primary'  => $modeJual ? null : ['url' => route('penyesuaian-harga.create'), 'label' => 'Import Perubahan Harga'],
+    'secondary' => $modeJual ? null : ['url' => route('penyesuaian-harga.manual'), 'label' => 'Input Manual'],
 ])
 
 @include('partials.flash')

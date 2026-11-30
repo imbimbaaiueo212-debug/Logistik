@@ -8,6 +8,7 @@
     'subtitle'  => 'Upload surat permohonan dan data perubahan harga dari percetakan. Harga di Master Product baru berubah setelah di-ACC.',
     'back'      => route('penyesuaian-harga.index'),
     'backLabel' => 'Kembali',
+    'secondary' => ['url' => route('penyesuaian-harga.manual'), 'label' => 'Input Manual (tanpa import)'],
 ])
 
 @include('partials.flash')

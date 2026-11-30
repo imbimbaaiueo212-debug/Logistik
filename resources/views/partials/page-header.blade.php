@@ -1,12 +1,13 @@
 {{--
     Header halaman.
-    Param: $title, [$subtitle], [$back (url)], [$backLabel], [$primary = ['url'=>, 'label'=>, 'icon'=>'plus'|'pencil']]
+    Param: $title, [$subtitle], [$back (url)], [$backLabel], [$primary = ['url'=>, 'label'=>, 'icon'=>'plus'|'pencil']], [$secondary = ['url'=>, 'label'=>]]
 --}}
 @php
     $subtitle  = $subtitle ?? null;
     $back      = $back ?? null;
     $backLabel = $backLabel ?? 'Kembali';
     $primary   = $primary ?? null;
+    $secondary = $secondary ?? null;
 @endphp
 <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
     <div>
@@ -21,6 +22,12 @@
                class="inline-flex items-center gap-2 border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2.5 rounded-xl text-sm font-medium transition">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
                 {{ $backLabel }}
+            </a>
+        @endif
+        @if($secondary)
+            <a href="{{ $secondary['url'] }}"
+               class="inline-flex items-center gap-2 border border-[#E85D2A] text-[#E85D2A] hover:bg-orange-50 px-4 py-2.5 rounded-xl text-sm font-medium transition">
+                {{ $secondary['label'] }}
             </a>
         @endif
         @if($primary)

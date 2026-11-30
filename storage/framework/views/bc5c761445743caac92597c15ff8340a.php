@@ -279,6 +279,24 @@
         <?php endif; ?>
 
         
+        <?php if($__u->hasModule('suplier')): ?>
+        <?php $hsPembelianActive = request()->routeIs('quotation.*'); ?>
+        <button type="button" data-hs-toggle="#hs-pembelian" class="hs-toggle <?php echo e($hsPembelianActive ? 'open has-active' : ''); ?>">
+            <span class="inline-flex items-center gap-2">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h14l-1.5 8H8L6 3H3"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg>
+                Pembelian
+            </span>
+            <svg class="hs-chevron <?php echo e($hsPembelianActive ? 'open' : ''); ?>" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <div id="hs-pembelian" class="hs-sub <?php echo e($hsPembelianActive ? 'open' : ''); ?>">
+            <div class="hs-sub-inner">
+                <a href="<?php echo e(route('quotation.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('quotation.*') ? 'active' : ''); ?>">Quotation</a>
+                <div class="hs-soon">Penerimaan <span class="hs-badge-soon">segera</span></div>
+            </div>
+        </div>
+        <?php endif; ?>
+
+        
         <?php if($__u->hasModule('user') || $__u->hasModule('produk') || $__u->hasModule('suplier') || $__u->hasModule('stokis')): ?>
         <p class="hs-group-label">DATABASE MASTER</p>
         <?php endif; ?>

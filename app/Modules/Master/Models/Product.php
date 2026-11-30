@@ -29,8 +29,9 @@ class Product extends Model
     }
 
     /** Harga jual satuan sebelum dibulatkan (harga asli hasil kali pengali). */
-    public static function hargaJualAsli(float $hargaBeli, ?string $jenis, bool $anggapModul = false, ?float $pengaliModul = null, ?float $pengaliLain = null): float
+    public static function hargaJualAsli(float $hargaBeli, ?string $jenis, bool $anggapModul = false, ?float $pengaliModul = null, ?float $pengaliLain = null, int $tambahan = 0): float
     {
+        // Harga jual normal = harga beli x pengali (belum dibulatkan, belum ada harga tambahan)
         return $hargaBeli * self::pengaliJual($jenis, $anggapModul, $pengaliModul, $pengaliLain);
     }
 
@@ -38,7 +39,7 @@ class Product extends Model
      * Harga jual otomatis dari harga beli.
      * $anggapModul: dipakai bila Jenis produk kosong dan barangnya masuk kelompok Modul.
      */
-    public static function hitungHargaJual(float $hargaBeli, ?string $jenis, int $isi = 1, bool $anggapModul = false, ?float $pengaliModul = null, ?float $pengaliLain = null, ?int $pembulatan = null): float
+    public static function hitungHargaJual(float $hargaBeli, ?string $jenis, int $isi = 1, bool $anggapModul = false, ?float $pengaliModul = null, ?float $pengaliLain = null, ?int $pembulatan = null, int $tambahan = 0): float
     {
         // Pembulatan per SATUAN ke kelipatan $pembulatan (bawaan 1.000): 3.350 -> 3.000, 3.499 -> 3.000, 3.500 -> 4.000
         // $pembulatan = 0 -> TANPA pembulatan (harga jual = nilai normal hasil pengali)
@@ -55,6 +56,9 @@ class Product extends Model
                 $satuan = $step;
             }
         }
+
+        // Harga tambahan (Rp per satuan) ditambahkan SETELAH pembulatan: 4.000 + 500 = 4.500
+        $satuan += max(0, $tambahan);
 
         // Harga paket = harga satuan x isi
         return $satuan * max(1, $isi);

@@ -65,22 +65,29 @@
                 <label class="block text-[11px] text-gray-500 mb-0.5"><b>Pembulatan</b> ke Rp (100 / 1000 / 0)</label>
                 <input type="text" inputmode="numeric" name="pembulatan" value="{{ old('pembulatan', $pembulatan) }}" class="{{ $inp }} w-28">
             </div>
+            <div>
+                <label class="block text-[11px] text-gray-500 mb-0.5"><b>Harga tambahan</b> Rp per satuan (0 = tanpa)</label>
+                <input type="text" inputmode="numeric" name="harga_tambahan" value="{{ old('harga_tambahan', $hargaTambahan) }}" class="{{ $inp }} w-28">
+            </div>
             <button class="bg-[#162749] text-white px-4 py-2 rounded-xl text-sm">Simpan &amp; Hitung Ulang</button>
         </form>
-        <div class="text-[11px] text-gray-500 mb-2">Pengali kosong atau 0 = tanpa pengali, harga jual mengikuti harga beli (&times;1). Pembulatan kosong atau 0 = tanpa pembulatan, harga jual = nilai normal.</div>
+        <div class="text-[11px] text-gray-500 mb-2">Pengali kosong atau 0 = tanpa pengali, harga jual mengikuti harga beli (&times;1). Harga tambahan ditambahkan setelah pembulatan (mis. 4.000 + 500 = 4.500); kosong atau 0 = tanpa tambahan. Pembulatan kosong atau 0 = tanpa pembulatan, harga jual = nilai normal.</div>
     @endif
 
     <div class="text-xs text-gray-700 space-y-0.5">
         <div>&bull; <b>Modul</b> (semua produk Modul): Harga Beli &times; <b>{{ $fmtPengali($pengaliModul) }}</b>@if($pengaliModul == 1) <span class="text-gray-500">(tanpa pengali, sama dengan harga beli)</span>@endif</div>
         <div>&bull; <b>Selain Modul</b>: Harga Beli &times; <b>{{ $fmtPengali($pengaliLain) }}</b>@if($pengaliLain == 1) <span class="text-gray-500">(tanpa pengali, sama dengan harga beli)</span>@endif</div>
+        @if($hargaTambahan > 0)
+        <div>&bull; <b>Harga tambahan</b>: + Rp {{ number_format($hargaTambahan, 0, ",", ".") }} per satuan, ditambahkan setelah harga dibulatkan (Modul dan Selain Modul). Contoh: 4.000 + 500 = 4.500.</div>
+        @endif
         @php
             $fmtRb = fn ($n) => number_format($n, 0, ',', '.');
             $setengah = $pembulatan / 2;
         @endphp
         @if($pembulatan === 0)
-            <div>&bull; <b>Pembulatan</b>: <b>tanpa pembulatan</b>. Harga Jual Bulat = Harga Jual Normal (hasil Harga Beli &times; pengali apa adanya).</div>
+            <div>&bull; <b>Pembulatan</b>: <b>tidak digunakan</b>, sehingga Harga Jual Bulat sama dengan Harga Jual Normal (hasil Harga Beli &times; pengali apa adanya).</div>
         @else
-        <div>&bull; <b>Pembulatan</b> ke kelipatan <b>Rp {{ $fmtRb($pembulatan) }}</b> per satuan: sisa Rp {{ $fmtRb($setengah) }} ke atas naik, di bawahnya turun.
+        <div>&bull; <b>Pembulatan</b>: harga jual dibulatkan ke <b>Rp {{ $fmtRb($pembulatan) }}</b> terdekat per satuan. Jika sisanya Rp {{ $fmtRb($setengah) }} atau lebih, dibulatkan ke atas; jika kurang, dibulatkan ke bawah.
             Contoh: {{ $fmtRb(floor(3.35 * $pembulatan)) }} &rarr; {{ $fmtRb(3 * $pembulatan) }} &middot; {{ $fmtRb(floor(3.499 * $pembulatan)) }} &rarr; {{ $fmtRb(3 * $pembulatan) }} &middot; {{ $fmtRb(3.5 * $pembulatan) }} &rarr; {{ $fmtRb(4 * $pembulatan) }}.
             Di tabel, kolom Harga Jual Normal = sebelum dibulatkan, Harga Jual Bulat = sesudah dibulatkan.</div>
         @endif
@@ -199,7 +206,7 @@
                 @if($grupSebelum !== $labelGrup)
                     @php $grupSebelum = $labelGrup; $nomorGrup = 0; @endphp
                     <tr class="bg-gray-50"><td colspan="12" class="px-3 py-2 font-semibold text-[#162749]">{{ $labelGrup }}
-                        <span class="font-normal text-gray-500">| (harga jual = harga beli &times; {{ $fmtPengali($labelGrup === 'Modul' ? $pengaliModul : $pengaliLain) }})</span></td></tr>
+                        <span class="font-normal text-gray-500">| (harga jual = harga beli &times; {{ $fmtPengali($labelGrup === 'Modul' ? $pengaliModul : $pengaliLain) }}@if($hargaTambahan > 0) + Rp {{ number_format($hargaTambahan, 0, ',', '.') }}@endif)</span></td></tr>
                 @endif
                 @php
                     $p = $produk[$r->id] ?? null;

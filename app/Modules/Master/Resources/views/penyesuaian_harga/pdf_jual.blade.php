@@ -53,15 +53,17 @@
 @endphp
 <div class="catatan">
     <b>Keterangan:</b><br>
-    Lebih tinggi/rendah dibanding Harga Jual 2024 (per satuan).<br>
     Selisih = Harga Jual Bulat (2026) &minus; Harga Jual 2024.<br>
-    Kenaikan % = Selisih &divide; Harga Jual 2024 &times; 100.<br>
-    Contoh: Rp 4.000 &minus; Rp 3.220 = +780; 780 &divide; 3.220 = +24,22%.<br>
+    Kenaikan % = Selisih &divide; Harga Jual 2024 &times; 100 (Contoh: Rp 4.000 &minus; Rp 3.220 = +780; 780 &divide; 3.220 = +24,22%).<br>
+    
     @if($pb === 0)
-        Pembulatan: tanpa pembulatan, Harga Jual Bulat = Harga Jual Normal.<br>
+        Pembulatan: tidak digunakan, sehingga Harga Jual Bulat sama dengan Harga Jual Normal.<br>
     @else
-        Pembulatan: ke kelipatan Rp {{ $fmtR($pb) }} per satuan, sisa Rp {{ $fmtR($pb / 2) }} ke atas naik, di bawahnya turun.<br>
+        Pembulatan: harga jual dibulatkan ke Rp {{ $fmtR($pb) }} terdekat per satuan. Jika sisanya Rp {{ $fmtR($pb / 2) }} atau lebih, dibulatkan ke atas; jika kurang, dibulatkan ke bawah.<br>
         Contoh pembulatan: {{ $fmtR(floor(3.35 * $pb)) }} &rarr; {{ $fmtR(3 * $pb) }}; {{ $fmtR(floor(3.499 * $pb)) }} &rarr; {{ $fmtR(3 * $pb) }}; {{ $fmtR(3.5 * $pb) }} &rarr; {{ $fmtR(4 * $pb) }}.<br>
+    @endif
+    @if($batch->hargaTambahan() > 0)
+        Harga tambahan: + Rp {{ $fmtR($batch->hargaTambahan()) }} per satuan, ditambahkan setelah harga dibulatkan (mis. 4.000 + 500 = 4.500).<br>
     @endif
     Harga Jual Normal = sebelum dibulatkan; Harga Jual Bulat = sesudah dibulatkan.<br>
     <span style="color:#1a7f37">&#9650; hijau = naik</span>, <span style="color:#d32f2f">&#9660; merah = turun</span>.
@@ -92,7 +94,7 @@
     <table @if($kelompokKe > 1) style="page-break-before: always" @endif>
     @include('master::penyesuaian_harga.pdf_jual_head')
     <tbody>
-        <tr class="grup"><td colspan="11">{{ $labelGrup }} <span style="font-weight:normal; color:#555">| (harga jual = harga beli &times; {{ number_format($labelGrup === 'Modul' ? $batch->pengaliModul() : $batch->pengaliLain(), 2, ',', '.') }})</span></td></tr>
+        <tr class="grup"><td colspan="11">{{ $labelGrup }} <span style="font-weight:normal; color:#555">| (harga jual = harga beli &times; {{ number_format($labelGrup === 'Modul' ? $batch->pengaliModul() : $batch->pengaliLain(), 2, ',', '.') }}@if($batch->hargaTambahan() > 0) + Rp {{ number_format($batch->hargaTambahan(), 0, ',', '.') }}@endif)</span></td></tr>
     @foreach($barisGrup as $r)
         @php $nomor++; @endphp
         @php

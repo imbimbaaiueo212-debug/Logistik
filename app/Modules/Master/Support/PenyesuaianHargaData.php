@@ -14,6 +14,7 @@ class PenyesuaianHargaData
 
     public const GRUP_MODUL   = 'Modul & Raport';
     public const GRUP_SERAGAM = 'Seragam, Tas & KPK';
+    public const GRUP_LAINNYA = 'Selain Modul';   // input manual: produk non-Modul (majalah, dll)
 
     /**
      * Nama di PDF yang beda jauh dengan nama di aplikasi: dipetakan lewat Label (SKU) produk.

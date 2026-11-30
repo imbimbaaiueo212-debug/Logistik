@@ -125,6 +125,8 @@ Route::prefix('penyesuaian-harga')
 
         Route::get('/', [$c, 'index'])->name('index');
         Route::get('/import-baru', [$c, 'create'])->name('create');
+        Route::get('/input-manual', [$c, 'manual'])->name('manual');
+        Route::post('/input-manual', [$c, 'simpanManual'])->name('manual.simpan');
         Route::get('/unduh-pdf', [$c, 'pdf'])->name('pdf');
         Route::get('/{id}', [$c, 'show'])->whereNumber('id')->name('show');
         Route::post('/import', [$c, 'import'])->name('import');

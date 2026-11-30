@@ -56,6 +56,7 @@ class PenyesuaianHargaController extends Controller
             'bolehReviewJual' => $bolehReviewJual,
             'pengaliModul' => $batch->pengaliModul(),
             'pembulatan'   => $batch->pembulatan(),
+            'hargaTambahan' => $batch->hargaTambahan(),
             'pengaliLain'  => $batch->pengaliLain(),
         ]);
     }
@@ -80,12 +81,15 @@ class PenyesuaianHargaController extends Controller
             'pengali_lain'  => $bersih($request->input('pengali_lain')),
             // Pembulatan: boleh ketik 1000 / 1.000; kosong atau 0 = tanpa pembulatan
             'pembulatan'    => preg_replace('/[^0-9]/', '', (string) $request->input('pembulatan')) ?: '0',
+            // Harga tambahan (Rp per satuan): boleh 500 / 1.000; kosong = 0
+            'harga_tambahan' => preg_replace('/[^0-9]/', '', (string) $request->input('harga_tambahan')) ?: '0',
         ]);
 
         $data = $request->validate([
             'pengali_modul' => ['required', 'numeric', 'min:1', 'max:5'],
             'pengali_lain'  => ['required', 'numeric', 'min:1', 'max:5'],
             'pembulatan'    => ['required', 'integer', 'min:0', 'max:100000'],
+            'harga_tambahan' => ['required', 'integer', 'min:0', 'max:1000000'],
         ], [
             'pembulatan.integer' => 'Pembulatan harus angka bulat, mis. 100 atau 1000.',
             'pembulatan.max'     => 'Pembulatan maksimal Rp 100.000.',
@@ -98,9 +102,10 @@ class PenyesuaianHargaController extends Controller
             'pengali_modul' => $data['pengali_modul'],
             'pengali_lain'  => $data['pengali_lain'],
             'pembulatan'    => $data['pembulatan'],
+            'harga_tambahan' => $data['harga_tambahan'],
         ]);
 
-        return redirect()->route('penyesuaian-harga-jual.show', $batch->id)->with('success', 'Pengali dan pembulatan harga jual disimpan. Harga jual dihitung ulang.');
+        return redirect()->route('penyesuaian-harga-jual.show', $batch->id)->with('success', 'Pengali, harga tambahan, dan pembulatan harga jual disimpan. Harga jual dihitung ulang.');
     }
 
     /** Unduh PDF harga jual sebelum & sesudah (filter ikut terbawa). */
@@ -163,6 +168,106 @@ class PenyesuaianHargaController extends Controller
         ]);
     }
 
+    /** Halaman input manual: pilih produk Master lalu isi harga beli baru (tanpa file import). */
+    public function manual()
+    {
+        $produk = Product::orderBy('name')->get(['id', 'name', 'kategori', 'jenis', 'harga_beli', 'isi'])
+            ->map(fn ($p) => [
+                'id'       => $p->id,
+                'nama'     => $p->name,
+                'kategori' => $p->kategori ?: '-',
+                'jenis'    => $p->jenis ?: '-',
+                'beli'     => $p->harga_beli !== null ? (float) $p->harga_beli : 0,
+                'isi'      => max(1, (int) $p->isi),
+            ])->values();
+
+        $menunggu = PenyesuaianHargaBatch::whereIn('status', [PenyesuaianHargaBatch::MENUNGGU, PenyesuaianHargaBatch::MENUNGGU_JUAL])->orderByDesc('id')->first();
+
+        return view('master::penyesuaian_harga.manual', [
+            'punyaMenunggu' => (bool) $menunggu,
+            'batchMenunggu' => $menunggu,
+            'suppliers'     => \App\Modules\Master\Models\Supplier::orderBy('nama_supplier')->get(['id', 'nama_supplier']),
+            'produk'        => $produk,
+        ]);
+    }
+
+    /** Simpan input manual sebagai batch biasa (status menunggu ACC Beli, lalu ACC Jual seperti import). */
+    public function simpanManual(Request $request)
+    {
+        $request->validate([
+            'supplier_id'          => ['required', 'integer', 'exists:suppliers,id'],
+            'berlaku_mulai'        => ['required', 'date'],
+            'judul'                => ['nullable', 'string', 'max:150'],
+            'nomor_surat'          => ['nullable', 'string', 'max:100'],
+            'tanggal_surat'        => ['nullable', 'date'],
+            'catatan'              => ['nullable', 'string', 'max:1000'],
+            'lampiran'             => ['nullable', 'array', 'max:10'],
+            'lampiran.*'           => ['file', 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx', 'max:10240'],
+            'items'                => ['required', 'array', 'min:1'],
+            'items.*.product_id'   => ['required', 'integer', 'exists:products,id', 'distinct'],
+            'items.*.harga_baru'   => ['required', 'numeric', 'min:0'],
+        ], [
+            'supplier_id.required'   => 'Pilih supplier untuk RA ini.',
+            'berlaku_mulai.required' => 'Tanggal berlaku harga wajib diisi.',
+            'items.required'         => 'Belum ada produk yang diubah harganya.',
+            'items.min'              => 'Belum ada produk yang diubah harganya.',
+            'items.*.product_id.distinct' => 'Ada produk yang terpilih dua kali.',
+        ]);
+
+        // Input manual boleh dibuat walau ada RA lain yang menunggu ACC; tiap RA di-ACC sendiri-sendiri.
+
+        $items = collect($request->input('items'));
+        $produk = Product::whereIn('id', $items->pluck('product_id'))->get()->keyBy('id');
+
+        $batch = DB::transaction(function () use ($request, $items, $produk) {
+            $batch = PenyesuaianHargaBatch::create([
+                'no_ra'         => PenyesuaianHargaBatch::buatNoRa(),
+                'supplier_id'   => (int) $request->input('supplier_id'),
+                'judul'         => $request->filled('judul') ? trim($request->input('judul')) : null,
+                'nomor_surat'   => $request->input('nomor_surat'),
+                'tanggal_surat' => $request->input('tanggal_surat'),
+                'berlaku_mulai' => $request->input('berlaku_mulai'),
+                'catatan'       => $request->input('catatan'),
+                'status'        => PenyesuaianHargaBatch::MENUNGGU,
+                'created_by'    => Auth::id(),
+            ]);
+
+            foreach ((array) $request->file('lampiran') as $f) {
+                if (! $f) {
+                    continue;
+                }
+                $batch->files()->create([
+                    'jenis'  => 'lampiran',
+                    'path'   => $f->store('penyesuaian-harga', 'local'),
+                    'nama'   => $f->getClientOriginalName(),
+                    'ukuran' => $f->getSize(),
+                ]);
+            }
+
+            $nomor = [];
+            foreach ($items as $it) {
+                $p = $produk[(int) $it['product_id']];
+                $modul = Product::adalahModul($p->jenis) || preg_match('/modul|raport|rapor/i', (string) $p->name);
+                $grup = $modul ? PenyesuaianHargaData::GRUP_MODUL : PenyesuaianHargaData::GRUP_LAINNYA;
+                $nomor[$grup] = ($nomor[$grup] ?? 0) + 1;
+
+                $batch->rows()->create([
+                    'grup'       => $grup,
+                    'no'         => $nomor[$grup],
+                    'nama'       => $p->name,
+                    'harga_2024' => (float) ($p->harga_beli ?? 0),   // harga beli sebelum diubah
+                    'harga_2026' => (float) $it['harga_baru'],       // harga beli baru
+                    'product_id' => $p->id,
+                ]);
+            }
+
+            return $batch;
+        });
+
+        return redirect()->route('penyesuaian-harga.show', $batch->id)
+            ->with('success', 'Input manual tersimpan: <b>' . $items->count() . '</b> produk. Periksa perbandingan di bawah, lalu ACC Beli dan ACC Jual agar harga berubah di Master Product.');
+    }
+
     /** Detail satu perubahan harga: info surat, ACC, tabel perbandingan. */
     public function show(Request $request, int $id)
     {
@@ -178,6 +283,7 @@ class PenyesuaianHargaController extends Controller
             'suppliers'    => \App\Modules\Master\Models\Supplier::orderBy('nama_supplier')->get(['id', 'nama_supplier']),
             'pengaliModul' => $batch->pengaliModul(),
             'pembulatan'   => $batch->pembulatan(),
+            'hargaTambahan' => $batch->hargaTambahan(),
             'pengaliLain'  => $batch->pengaliLain(),
         ]);
     }
@@ -480,7 +586,8 @@ class PenyesuaianHargaController extends Controller
                         $r->grup === PenyesuaianHargaData::GRUP_MODUL,
                         $batch->pengaliModul(),
                         $batch->pengaliLain(),
-                        $batch->pembulatan()
+                        $batch->pembulatan(),
+                        $batch->hargaTambahan()
                     );
 
                     $r->harga_beli_sebelum = $p->harga_beli;
@@ -808,6 +915,7 @@ class PenyesuaianHargaController extends Controller
         $pm = $batch?->pengaliModul();
         $pl = $batch?->pengaliLain();
         $pb = $batch?->pembulatan();
+        $ht = $batch?->hargaTambahan() ?? 0;
 
         // Tampilan halaman Jual: per SATUAN (tanpa dikali isi). Harga paket dihitung saat ACC dan tersimpan di Master Product.
         $jualLamaPaket = $r->diterapkan_pada ? $r->harga_jual_sebelum : $p->harga_jual;
@@ -816,7 +924,7 @@ class PenyesuaianHargaController extends Controller
         return [
             'beli_lama'   => $beliLama !== null ? (float) $beliLama : null,
             'lama_satuan' => $jualLamaPaket !== null ? round((float) $jualLamaPaket / $isi) : null,
-            'baru_satuan' => Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, 1, $modul, $pm, $pl, $pb),
+            'baru_satuan' => Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, 1, $modul, $pm, $pl, $pb, $ht),
             'asli_satuan' => Product::hargaJualAsli((float) $r->harga_2026, $p->jenis, $modul, $pm, $pl),
             // harga jual lama: sebelum diubah oleh publikasi (kalau sudah dipublikasi) atau yang berlaku sekarang
             'sekarang' => ($r->diterapkan_pada ? $r->harga_jual_sebelum : $p->harga_jual) !== null
@@ -824,7 +932,7 @@ class PenyesuaianHargaController extends Controller
                 : null,
             'baru'     => $r->diterapkan_pada && $r->harga_jual_baru !== null
                 ? (float) $r->harga_jual_baru
-                : Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, $isi, $modul, $pm, $pl, $pb),
+                : Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, $isi, $modul, $pm, $pl, $pb, $ht),
             'pengali'  => Product::pengaliJual($p->jenis, $modul, $pm, $pl),
             'modul'    => Product::adalahModul($p->jenis, $modul),
             'isi'      => $isi,

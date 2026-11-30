@@ -16,7 +16,7 @@ class PenyesuaianHargaBatch extends Model
     protected $table = 'penyesuaian_harga_batches';
 
     protected $fillable = [
-        'no_ra', 'supplier_id', 'judul', 'nomor_surat', 'tanggal_surat', 'berlaku_mulai', 'catatan', 'status', 'pengali_modul', 'pengali_lain', 'pembulatan',
+        'no_ra', 'supplier_id', 'judul', 'nomor_surat', 'tanggal_surat', 'berlaku_mulai', 'catatan', 'status', 'pengali_modul', 'pengali_lain', 'pembulatan', 'harga_tambahan',
         'created_by', 'acc_beli_by', 'acc_beli_at', 'catatan_beli', 'reviewed_by', 'reviewed_at', 'catatan_review', 'published_at',
     ];
 
@@ -59,6 +59,12 @@ class PenyesuaianHargaBatch extends Model
     public function pembulatan(): int
     {
         return $this->pembulatan === null ? 1000 : max(0, (int) $this->pembulatan);
+    }
+
+    /** Harga tambahan (Rp per satuan) yang ditambahkan setelah pengali, sebelum pembulatan. Bawaan 0. */
+    public function hargaTambahan(): int
+    {
+        return max(0, (int) $this->harga_tambahan);
     }
 
     public function rows()
