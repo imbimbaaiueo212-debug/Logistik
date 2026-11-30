@@ -234,11 +234,27 @@ class PenerimaanBarangController extends Controller
         foreach ($kol as $m) {
             $kepala[] = $namaBln[$m];
         }
-        array_push($kepala, 'Total ' . $labelTotal, 'Nilai Pembelian (Total x Harga Beli)', 'Nilai Penjualan (Total x Harga Jual)', 'Persentase HRG Beli & Jual', 'Rata-rata per bulan', '% Rata-rata');
+        array_push($kepala, 'Total ' . $labelTotal, 'Nilai Pembelian (Total x Harga Beli)', 'Nilai Penjualan (Total x Harga Jual)', 'Presentasi HRG Beli & Jual', 'Rata-rata per bulan', '% Rata-rata');
 
         $r0 = 4;
         foreach ($kepala as $i => $t) {
             $ws->setCellValue([$i + 1, $r0], $t);
+        }
+        $nUtama = count($kepala);
+        // Blok Rp per bulan (di kanan, setelah kolom utama)
+        $tipeRp = match ($d['nilaiBulan']) { 'beli' => ['beli'], 'jual' => ['jual'], 'keduanya' => ['beli', 'jual'], default => [] };
+        if ($tipeRp) {
+            $tipeRp[] = 'persen'; // blok persentase jual vs beli per bulan
+        }
+        foreach ($tipeRp as $t) {
+            foreach ($kol as $m) {
+                $kepala[] = $namaBln[$m] . ($t === 'persen' ? ' (Presentasi HRG Beli & Jual)' : ' (Rp ' . ($t === 'beli' ? 'Pembelian' : 'Penjualan') . ')');
+            }
+        }
+        foreach ($kepala as $i => $t) {
+            if ($i >= $nUtama) {
+                $ws->setCellValue([$i + 1, $r0], $t);
+            }
         }
         $nKol = count($kepala);
         $huruf = fn (int $n) => \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($n);
@@ -256,6 +272,13 @@ class PenerimaanBarangController extends Controller
                 $v[] = $b['bulan'][$m] ?? 0;
             }
             array_push($v, $b['total'], $b['nilai_beli'], $b['nilai_jual'], $b['margin'] !== null ? round($b['margin'], 2) / 100 : null, round($b['rata'], 1), round($b['persen'], 2) / 100);
+            foreach ($tipeRp as $t) {
+                foreach ($kol as $m) {
+                    $v[] = $t === 'persen'
+                        ? (($b['pct_bln'][$m] ?? null) !== null ? round($b['pct_bln'][$m], 2) / 100 : null)
+                        : ($b['rp_' . $t][$m] ?? null);
+                }
+            }
             foreach ($v as $c => $nilai) {
                 $ws->setCellValue([$c + 1, $r], $nilai);
             }
@@ -272,20 +295,33 @@ class PenerimaanBarangController extends Controller
         $ws->setCellValue([11 + count($kol), $r], $d['totalMargin'] !== null ? round($d['totalMargin'], 2) / 100 : null);
         $ws->setCellValue([12 + count($kol), $r], round($d['jumlahRata'], 1));
         $ws->setCellValue([13 + count($kol), $r], count($d['baris']) ? 1 : 0);
+        $kk = $nUtama;
+        foreach ($tipeRp as $t) {
+            foreach ($kol as $m) {
+                $kk++;
+                $ws->setCellValue([$kk, $r], $t === 'persen'
+                    ? (($d['totalPctBln'][$m] ?? null) !== null ? round($d['totalPctBln'][$m], 2) / 100 : null)
+                    : $d['totalRp' . ucfirst($t)][$m]);
+            }
+        }
         $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFont()->setBold(true);
         $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFill()->setFillType('solid')->getStartColor()->setRGB('E5E7EB');
 
         $awalAngka = 6; // mulai kolom Harga Beli; kolom harga ikut format ribuan
-        $ws->getStyle($huruf($awalAngka) . ($r0 + 1) . ':' . $huruf($nKol - 1) . $r)->getNumberFormat()->setFormatCode('#,##0');
-        $ws->getStyle($huruf($nKol - 1) . ($r0 + 1) . ':' . $huruf($nKol - 1) . $r)->getNumberFormat()->setFormatCode('#,##0.0');
-        $ws->getStyle($huruf($nKol) . ($r0 + 1) . ':' . $huruf($nKol) . $r)->getNumberFormat()->setFormatCode('0.00%');
-        $ws->getStyle($huruf($nKol - 2) . ($r0 + 1) . ':' . $huruf($nKol - 2) . $r)->getNumberFormat()->setFormatCode('0.00%');
+        $ws->getStyle($huruf($awalAngka) . ($r0 + 1) . ':' . $huruf($nKol) . $r)->getNumberFormat()->setFormatCode('#,##0');
+        if ($tipeRp) {
+            $awalPersen = $nUtama + (count($tipeRp) - 1) * count($kol) + 1;
+            $ws->getStyle($huruf($awalPersen) . ($r0 + 1) . ':' . $huruf($nKol) . $r)->getNumberFormat()->setFormatCode('0.00%');
+        }
+        $ws->getStyle($huruf($nUtama - 1) . ($r0 + 1) . ':' . $huruf($nUtama - 1) . $r)->getNumberFormat()->setFormatCode('#,##0.0');
+        $ws->getStyle($huruf($nUtama) . ($r0 + 1) . ':' . $huruf($nUtama) . $r)->getNumberFormat()->setFormatCode('0.00%');
+        $ws->getStyle($huruf($nUtama - 2) . ($r0 + 1) . ':' . $huruf($nUtama - 2) . $r)->getNumberFormat()->setFormatCode('0.00%');
         $ws->getStyle('A' . $r0 . ':' . $huruf($nKol) . $r)->getBorders()->getAllBorders()->setBorderStyle('thin')->getColor()->setRGB('C8C8C8');
         foreach ([1 => 6, 2 => 22, 3 => 26, 4 => 12, 5 => 44, 6 => 13, 7 => 13] as $c => $w) {
             $ws->getColumnDimensionByColumn($c)->setWidth($w);
         }
         for ($c = 8; $c <= $nKol; $c++) {
-            $ws->getColumnDimensionByColumn($c)->setWidth($c >= $nKol - 5 ? 17 : 11);
+            $ws->getColumnDimensionByColumn($c)->setWidth($c > $nUtama ? 16 : ($c >= $nUtama - 5 ? 17 : 11));
         }
         $ws->freezePane('F' . ($r0 + 1));
 
@@ -427,6 +463,9 @@ class PenerimaanBarangController extends Controller
         $jumlahRata = 0.0;
         $totalNilaiBeli = 0.0;
         $totalNilaiJual = 0.0;
+        $totalRpBeli = array_fill(1, 12, 0.0);
+        $totalRpJual = array_fill(1, 12, 0.0);
+        $nilaiBulan = in_array($request->get('nilai_bulan'), ['beli', 'jual', 'keduanya', 'tanpa'], true) ? $request->get('nilai_bulan') : 'beli';
         $sudahHitung = [];
         $labelKembar = 0;
         foreach ($baris as &$b) {
@@ -435,6 +474,16 @@ class PenerimaanBarangController extends Controller
             // Nilai penerimaan = total diterima x harga Master (beli = pembelian, jual = per satuan)
             $b['nilai_beli'] = $b['beli'] !== null ? $b['total'] * $b['beli'] : null;
             $b['nilai_jual'] = $b['jual'] !== null ? $b['total'] * $b['jual'] : null;
+            // Nilai Rp per bulan = jumlah bulan itu x harga Master
+            $b['rp_beli'] = [];
+            $b['rp_jual'] = [];
+            $b['pct_bln'] = [];
+            foreach ($b['bulan'] as $m => $v) {
+                $b['rp_beli'][$m] = $b['beli'] !== null ? $v * $b['beli'] : null;
+                $b['rp_jual'][$m] = $b['jual'] !== null ? $v * $b['jual'] : null;
+                // Persentase harga jual vs beli untuk bulan itu: (penjualan - pembelian) / pembelian
+                $b['pct_bln'][$m] = ($b['rp_beli'][$m] && $b['rp_jual'][$m] !== null) ? ($b['rp_jual'][$m] - $b['rp_beli'][$m]) / $b['rp_beli'][$m] * 100 : null;
+            }
             // Margin % = (penjualan - pembelian) / pembelian
             $b['margin'] = ($b['nilai_beli'] && $b['nilai_jual'] !== null) ? ($b['nilai_jual'] - $b['nilai_beli']) / $b['nilai_beli'] * 100 : null;
             if ($b['label'] === '' || ! isset($sudahHitung[$b['label']])) {
@@ -444,12 +493,18 @@ class PenerimaanBarangController extends Controller
                 $totalNilaiJual += $b['nilai_jual'] ?? 0;
                 foreach ($b['bulan'] as $m => $v) {
                     $totalBulan[$m] += $v;
+                    $totalRpBeli[$m] += $b['rp_beli'][$m] ?? 0;
+                    $totalRpJual[$m] += $b['rp_jual'][$m] ?? 0;
                 }
             } elseif ($b['total'] > 0) {
                 $labelKembar++;
             }
         }
         unset($b);
+        $totalPctBln = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $totalPctBln[$m] = $totalRpBeli[$m] > 0 ? ($totalRpJual[$m] - $totalRpBeli[$m]) / $totalRpBeli[$m] * 100 : null;
+        }
         // Persen = bagian rata-rata produk dari rata-rata seluruh produk yang tampil
         foreach ($baris as &$b) {
             $b['persen'] = $jumlahRata > 0 ? $b['rata'] / $jumlahRata * 100 : 0;
@@ -477,6 +532,10 @@ class PenerimaanBarangController extends Controller
             'jumlahRata' => $jumlahRata,
             'totalNilaiBeli' => $totalNilaiBeli,
             'totalNilaiJual' => $totalNilaiJual,
+            'nilaiBulan' => $nilaiBulan,
+            'totalRpBeli' => $totalRpBeli,
+            'totalRpJual' => $totalRpJual,
+            'totalPctBln' => $totalPctBln,
             'totalMargin' => $totalNilaiBeli > 0 ? ($totalNilaiJual - $totalNilaiBeli) / $totalNilaiBeli * 100 : null,
             'supplierList' => $supplierList,
             'kategoriList' => $kategoriList,

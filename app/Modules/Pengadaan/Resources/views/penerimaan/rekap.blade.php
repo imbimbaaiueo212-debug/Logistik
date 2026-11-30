@@ -65,6 +65,12 @@
             <option value="terima" @selected($bulanMajalah === 'terima')>Majalah: bulan menurut tanggal terima</option>
             <option value="edisi" @selected($bulanMajalah === 'edisi')>Majalah: bulan menurut edisi</option>
         </select>
+        <select name="nilai_bulan" class="{{ $inp }}" title="Nilai rupiah di bawah jumlah tiap bulan">
+            <option value="beli" @selected($nilaiBulan === 'beli')>Rp per bulan: Pembelian</option>
+            <option value="jual" @selected($nilaiBulan === 'jual')>Rp per bulan: Penjualan</option>
+            <option value="keduanya" @selected($nilaiBulan === 'keduanya')>Rp per bulan: Pembelian &amp; Penjualan</option>
+            <option value="tanpa" @selected($nilaiBulan === 'tanpa')>Rp per bulan: tidak ditampilkan</option>
+        </select>
         <label class="flex items-center gap-2 text-sm text-gray-600">
             <input type="checkbox" name="kosong" value="1" @checked(request()->boolean('kosong'))> Sembunyikan produk yang tidak ada penerimaan
         </label>
@@ -98,7 +104,7 @@
                 <th class="px-2 py-2 text-right bg-gray-100">Total {{ $labelTotal }}</th>
                 <th class="px-2 py-2 text-right bg-gray-100">Nilai Pembelian<br><span class="font-normal">(Total &times; Harga Beli)</span></th>
                 <th class="px-2 py-2 text-right bg-gray-100">Nilai Penjualan<br><span class="font-normal">(Total &times; Harga Jual)</span></th>
-                <th class="px-2 py-2 text-right bg-gray-100">Persentase<br>HRG Beli &amp; Jual</th>
+                <th class="px-2 py-2 text-right bg-gray-100">Presentasi<br>HRG Beli &amp; Jual</th>
                 <th class="px-2 py-2 text-right bg-gray-100">Rata-rata<br>per bulan</th>
                 <th class="px-2 py-2 text-right bg-gray-100">% Rata-rata</th>
             </tr>
@@ -114,7 +120,20 @@
                 <td class="px-2 py-1.5 text-right whitespace-nowrap">{{ $b['beli'] !== null ? 'Rp ' . number_format($b['beli'], 0, ',', '.') : '-' }}</td>
                 <td class="px-2 py-1.5 text-right whitespace-nowrap">{{ $b['jual'] !== null ? 'Rp ' . number_format($b['jual'], 0, ',', '.') : '-' }}</td>
                 @foreach($kolBulan as $m)
-                    <td class="px-2 py-1.5 text-right whitespace-nowrap {{ ($b['bulan'][$m] ?? 0) ? '' : 'text-gray-300' }}">{{ $fmt($b['bulan'][$m] ?? 0) }}</td>
+                    <td class="px-2 py-1.5 text-right whitespace-nowrap {{ ($b['bulan'][$m] ?? 0) ? '' : 'text-gray-300' }}">
+                        {{ $fmt($b['bulan'][$m] ?? 0) }}
+                        @if(($b['bulan'][$m] ?? 0) && $nilaiBulan !== 'tanpa')
+                            @if(in_array($nilaiBulan, ['beli', 'keduanya'], true) && ($b['rp_beli'][$m] ?? null) !== null)
+                                <div class="text-[10px] font-normal text-blue-700">Rp {{ number_format($b['rp_beli'][$m], 0, ',', '.') }}</div>
+                            @endif
+                            @if(in_array($nilaiBulan, ['jual', 'keduanya'], true) && ($b['rp_jual'][$m] ?? null) !== null)
+                                <div class="text-[10px] font-normal text-green-700">Rp {{ number_format($b['rp_jual'][$m], 0, ',', '.') }}</div>
+                            @endif
+                            @if(($b['pct_bln'][$m] ?? null) !== null)
+                                <div class="text-[10px] font-semibold text-orange-600">{{ number_format($b['pct_bln'][$m], 2, ',', '.') }}%</div>
+                            @endif
+                        @endif
+                    </td>
                 @endforeach
                 <td class="px-2 py-1.5 text-right whitespace-nowrap font-semibold bg-gray-50">{{ $fmt($b['total']) }}</td>
                 <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{{ $b['nilai_beli'] !== null && $b['total'] ? 'Rp ' . number_format($b['nilai_beli'], 0, ',', '.') : '-' }}</td>
@@ -131,7 +150,16 @@
         <tfoot class="bg-gray-50 font-semibold sticky bottom-0">
             <tr class="border-t border-gray-300">
                 <td colspan="7" class="px-2 py-2 text-right">Total</td>
-                @foreach($kolBulan as $m) <td class="px-2 py-2 text-right whitespace-nowrap">{{ $fmt($totalBulan[$m]) }}</td> @endforeach
+                @foreach($kolBulan as $m)
+                    <td class="px-2 py-2 text-right whitespace-nowrap">
+                        {{ $fmt($totalBulan[$m]) }}
+                        @if($totalBulan[$m] && $nilaiBulan !== 'tanpa')
+                            @if(in_array($nilaiBulan, ['beli', 'keduanya'], true))<div class="text-[10px] font-normal text-blue-700">Rp {{ number_format($totalRpBeli[$m], 0, ',', '.') }}</div>@endif
+                            @if(in_array($nilaiBulan, ['jual', 'keduanya'], true))<div class="text-[10px] font-normal text-green-700">Rp {{ number_format($totalRpJual[$m], 0, ',', '.') }}</div>@endif
+                            @if(($totalPctBln[$m] ?? null) !== null)<div class="text-[10px] font-semibold text-orange-600">{{ number_format($totalPctBln[$m], 2, ',', '.') }}%</div>@endif
+                        @endif
+                    </td>
+                @endforeach
                 <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $fmt(array_sum($totalBulan)) }}</td>
                 <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $totalNilaiBeli ? 'Rp ' . number_format($totalNilaiBeli, 0, ',', '.') : '-' }}</td>
                 <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $totalNilaiJual ? 'Rp ' . number_format($totalNilaiJual, 0, ',', '.') : '-' }}</td>
@@ -143,4 +171,11 @@
         @endif
     </table>
 </div>
+@if($nilaiBulan !== 'tanpa')
+    <div class="text-[11px] text-gray-500 mt-2">Angka kecil di bawah jumlah tiap bulan = nilai Rp:
+        @if(in_array($nilaiBulan, ['beli', 'keduanya'], true)) <span class="text-blue-700">biru = jumlah &times; Harga Beli (pembelian)</span> @endif
+        @if(in_array($nilaiBulan, ['jual', 'keduanya'], true)) <span class="text-green-700">hijau = jumlah &times; Harga Jual satuan (penjualan)</span> @endif
+        <span class="text-orange-600">oranye % = Presentasi HRG Beli &amp; Jual bulan itu (Penjualan &minus; Pembelian) &divide; Pembelian</span>
+    </div>
+@endif
 @endsection
