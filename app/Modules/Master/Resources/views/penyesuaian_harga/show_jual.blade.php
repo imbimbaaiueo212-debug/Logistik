@@ -38,6 +38,7 @@
             @elseif($batch->isMenungguJual())
                 <div class="text-blue-700">ACC Beli sudah selesai. Harga di Master Product <b>belum berubah</b> sampai ACC Jual di bawah.</div>
             @endif
+            @include('master::penyesuaian_harga._bukti_acc')
         </div>
         <a href="{{ route('penyesuaian-harga.show', $batch->id) }}" class="border border-[#162749] text-[#162749] px-4 py-2 rounded-xl text-sm hover:bg-gray-50">
             {{ $batch->isMenunggu() ? 'Buka di Beli untuk ACC' : 'Lihat di Beli' }}
@@ -106,8 +107,19 @@
     </div>
     @if($bolehReviewJual)
         <div class="flex flex-wrap gap-4 items-start">
-            <form method="POST" id="formSetujui" action="{{ route('penyesuaian-harga-jual.setujui', $batch->id) }}" onsubmit="return konfirmasiSetujui()" class="flex flex-wrap items-center gap-2">
+            <form method="POST" id="formSetujui" action="{{ route('penyesuaian-harga-jual.setujui', $batch->id) }}" onsubmit="return konfirmasiSetujui()" enctype="multipart/form-data" class="flex flex-wrap items-end gap-2">
                 @csrf
+                @if($errors->has('tanggal_acc') || $errors->has('bukti_acc'))
+                    <div class="w-full text-xs text-red-600">{{ $errors->first('tanggal_acc') ?: $errors->first('bukti_acc') }}</div>
+                @endif
+                <div>
+                    <label class="block text-[11px] text-gray-500 mb-0.5">Tanggal ACC <span class="text-red-500">*</span></label>
+                    <input type="date" name="tanggal_acc" value="{{ old('tanggal_acc') }}" required max="{{ now()->format('Y-m-d') }}" class="{{ $inp }}">
+                </div>
+                <div>
+                    <label class="block text-[11px] text-gray-500 mb-0.5">Bukti ACC bertanda tangan (belum wajib)</label>
+                    <input type="file" name="bukti_acc" accept=".pdf,.jpg,.jpeg,.png" class="{{ $inp }}">
+                </div>
                 <input type="text" name="catatan" placeholder="Catatan (opsional)" maxlength="500" class="{{ $inp }}">
                 <button class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">ACC Jual &amp; Publikasikan (<span id="jmlDipilih">0</span> dipilih)</button>
             </form>

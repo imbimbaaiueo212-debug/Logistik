@@ -18,6 +18,7 @@ class PenyesuaianHargaBatch extends Model
     protected $fillable = [
         'no_ra', 'supplier_id', 'judul', 'nomor_surat', 'tanggal_surat', 'berlaku_mulai', 'catatan', 'status', 'pengali_modul', 'pengali_lain', 'pembulatan', 'harga_tambahan',
         'created_by', 'acc_beli_by', 'acc_beli_at', 'catatan_beli', 'reviewed_by', 'reviewed_at', 'catatan_review', 'published_at',
+        'tanggal_acc_beli', 'tanggal_acc_jual',
     ];
 
     protected $casts = [
@@ -26,6 +27,8 @@ class PenyesuaianHargaBatch extends Model
         'acc_beli_at'   => 'datetime',
         'reviewed_at'   => 'datetime',
         'published_at'  => 'datetime',
+        'tanggal_acc_beli' => 'date',
+        'tanggal_acc_jual' => 'date',
     ];
 
     public function supplier()

@@ -28,6 +28,14 @@ use Illuminate\Support\Facades\Storage;
  */
 class PenyesuaianHargaController extends Controller
 {
+    private const PESAN_ACC = [
+        'tanggal_acc.required'        => 'Tanggal ACC wajib diisi (sesuai tanggal pada dokumen ACC).',
+        'tanggal_acc.date'            => 'Tanggal ACC tidak valid.',
+        'tanggal_acc.before_or_equal' => 'Tanggal ACC tidak boleh lebih dari hari ini.',
+        'bukti_acc.mimes'             => 'Bukti ACC harus berformat PDF, JPG, atau PNG.',
+        'bukti_acc.max'               => 'Bukti ACC maksimal 10 MB.',
+    ];
+
     /** true = admin yang meng-import boleh meng-ACC batch-nya sendiri. Ubah ke false untuk pemisahan tugas. */
     private const BOLEH_SETUJUI_SENDIRI = true;
 
@@ -486,7 +494,9 @@ class PenyesuaianHargaController extends Controller
             'catatan' => ['nullable', 'string', 'max:500'],
             'ids'     => ['required', 'array', 'min:1'],
             'ids.*'   => ['integer'],
-        ], ['ids.required' => 'Centang minimal satu produk yang mau disetujui.', 'ids.min' => 'Centang minimal satu produk yang mau disetujui.']);
+            'tanggal_acc' => ['required', 'date', 'before_or_equal:today'],
+            'bukti_acc'   => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'], // TODO: nanti diwajibkan (dokumen bertanda tangan)
+        ], self::PESAN_ACC + ['ids.required' => 'Centang minimal satu produk yang mau disetujui.', 'ids.min' => 'Centang minimal satu produk yang mau disetujui.']);
 
         $dipilih = array_map('intval', $request->input('ids'));
 
@@ -513,12 +523,15 @@ class PenyesuaianHargaController extends Controller
                     'status'       => PenyesuaianHargaBatch::MENUNGGU_JUAL,
                     'acc_beli_by'  => Auth::id(),
                     'acc_beli_at'  => now(),
+                    'tanggal_acc_beli' => $request->input('tanggal_acc'),
                     'catatan_beli' => $request->input('catatan'),
                 ]);
             });
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
+
+        $this->simpanBuktiAcc(PenyesuaianHargaBatch::findOrFail($id), 'beli', $request->file('bukti_acc'));
 
         return back()->with('success', "ACC Beli selesai untuk <b>{$jumlah}</b> produk. Harga di Master Product belum berubah &mdash; menunggu ACC Jual di menu Penyesuaian Harga &rarr; Jual.");
     }
@@ -530,7 +543,9 @@ class PenyesuaianHargaController extends Controller
             'catatan' => ['nullable', 'string', 'max:500'],
             'ids'     => ['required', 'array', 'min:1'],
             'ids.*'   => ['integer'],
-        ], ['ids.required' => 'Centang minimal satu produk yang harganya mau diubah.', 'ids.min' => 'Centang minimal satu produk yang harganya mau diubah.']);
+            'tanggal_acc' => ['required', 'date', 'before_or_equal:today'],
+            'bukti_acc'   => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'], // TODO: nanti diwajibkan (dokumen bertanda tangan)
+        ], self::PESAN_ACC + ['ids.required' => 'Centang minimal satu produk yang harganya mau diubah.', 'ids.min' => 'Centang minimal satu produk yang harganya mau diubah.']);
 
         $dipilih = array_map('intval', $request->input('ids'));
 
@@ -615,12 +630,15 @@ class PenyesuaianHargaController extends Controller
                     'reviewed_by'    => Auth::id(),
                     'reviewed_at'    => now(),
                     'published_at'   => now(),
+                    'tanggal_acc_jual' => $request->input('tanggal_acc'),
                     'catatan_review' => $request->input('catatan'),
                 ]);
             });
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
+
+        $this->simpanBuktiAcc(PenyesuaianHargaBatch::findOrFail($id), 'jual', $request->file('bukti_acc'));
 
         $msg = "Disetujui. Harga beli dan harga jual <b>{$jumlah}</b> produk terpilih di Master Product sudah dipublikasikan.";
         if ($sudah) {
@@ -700,6 +718,55 @@ class PenyesuaianHargaController extends Controller
         });
 
         return redirect()->route('penyesuaian-harga.index')->with('success', 'Import dihapus. Harga di Master Product tidak berubah.');
+    }
+
+    /** Ubah tanggal ACC (manual) dan/atau upload bukti ACC bertanda tangan, untuk tahap yang sudah di-ACC. */
+    public function buktiAcc(Request $request, int $id)
+    {
+        $batch = PenyesuaianHargaBatch::findOrFail($id);
+
+        $request->validate([
+            'tahap'       => ['required', 'in:beli,jual'],
+            'tanggal_acc' => ['nullable', 'date', 'before_or_equal:today'],
+            'bukti_acc'   => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+        ], self::PESAN_ACC);
+
+        $tahap = $request->input('tahap');
+        $sudah = $tahap === 'beli' ? (bool) $batch->acc_beli_at : (bool) $batch->published_at;
+        if (! $sudah) {
+            return back()->with('error', 'Tahap ACC ' . ucfirst($tahap) . ' belum dilakukan.');
+        }
+        if (! $request->filled('tanggal_acc') && ! $request->hasFile('bukti_acc')) {
+            return back()->with('error', 'Isi tanggal ACC atau pilih file bukti ACC.');
+        }
+
+        if ($request->filled('tanggal_acc')) {
+            $batch->update([$tahap === 'beli' ? 'tanggal_acc_beli' : 'tanggal_acc_jual' => $request->input('tanggal_acc')]);
+        }
+        $this->simpanBuktiAcc($batch, $tahap, $request->file('bukti_acc'));
+
+        return back()->with('success', 'Data ACC ' . ucfirst($tahap) . ' disimpan.');
+    }
+
+    /** Simpan satu bukti ACC per tahap; upload baru menggantikan yang lama. */
+    private function simpanBuktiAcc(PenyesuaianHargaBatch $batch, string $tahap, $file): void
+    {
+        if (! $file) {
+            return;
+        }
+        $jenis = 'bukti_acc_' . $tahap;
+
+        foreach ($batch->files()->where('jenis', $jenis)->get() as $lama) {
+            Storage::disk('local')->delete($lama->path);
+            $lama->delete();
+        }
+
+        $batch->files()->create([
+            'jenis'  => $jenis,
+            'path'   => $file->store('penyesuaian-harga', 'local'),
+            'nama'   => $file->getClientOriginalName(),
+            'ukuran' => $file->getSize(),
+        ]);
     }
 
     /** Tambah surat / lampiran / bukti ke import yang sudah ada (tidak mengubah harga, boleh kapan saja). */

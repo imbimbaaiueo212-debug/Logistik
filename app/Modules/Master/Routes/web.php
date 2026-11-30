@@ -134,6 +134,7 @@ Route::prefix('penyesuaian-harga')
         Route::post('/{id}/ubah-info', [$c, 'ubahInfo'])->whereNumber('id')->name('ubah-info');
         Route::post('/{id}/hapus', [$c, 'hapus'])->whereNumber('id')->name('hapus');
         Route::post('/{id}/tolak', [$c, 'tolak'])->whereNumber('id')->name('tolak');
+        Route::post('/{id}/bukti-acc', [$c, 'buktiAcc'])->whereNumber('id')->name('bukti-acc');
         Route::post('/{id}/lampiran', [$c, 'tambahLampiran'])->whereNumber('id')->name('lampiran');
         Route::post('/{id}/berkas/{fileId}/hapus', [$c, 'hapusLampiran'])->whereNumber(['id', 'fileId'])->name('lampiran-hapus');
         Route::get('/{id}/berkas/{fileId}', [$c, 'berkas'])->whereNumber(['id', 'fileId'])->name('berkas');

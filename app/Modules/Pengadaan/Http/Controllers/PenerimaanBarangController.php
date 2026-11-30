@@ -230,7 +230,7 @@ class PenerimaanBarangController extends Controller
         $ws->getStyle('A1')->getFont()->setBold(true)->setSize(12)->getColor()->setRGB('E85D2A');
         $ws->getStyle('A2')->getFont()->setBold(true)->setSize(14);
 
-        $kepala = ['No', 'Kategori', 'Jenis', 'Label', 'Nama Produk'];
+        $kepala = ['No', 'Kategori', 'Jenis', 'Label', 'Nama Produk', 'Harga Beli', 'Harga Jual (Satuan)'];
         foreach ($kol as $m) {
             $kepala[] = $namaBln[$m];
         }
@@ -251,7 +251,7 @@ class PenerimaanBarangController extends Controller
         $r = $r0;
         foreach ($d['baris'] as $i => $b) {
             $r++;
-            $v = [$i + 1, $b['kategori'], $b['jenis'], $b['label'], $b['nama']];
+            $v = [$i + 1, $b['kategori'], $b['jenis'], $b['label'], $b['nama'], $b['beli'], $b['jual']];
             foreach ($kol as $m) {
                 $v[] = $b['bulan'][$m] ?? 0;
             }
@@ -262,25 +262,25 @@ class PenerimaanBarangController extends Controller
         }
         // baris total
         $r++;
-        $ws->setCellValue([5, $r], 'Total');
+        $ws->setCellValue([7, $r], 'Total');
         foreach ($kol as $c => $m) {
-            $ws->setCellValue([6 + $c, $r], $d['totalBulan'][$m]);
+            $ws->setCellValue([8 + $c, $r], $d['totalBulan'][$m]);
         }
-        $ws->setCellValue([6 + count($kol), $r], array_sum($d['totalBulan']));
-        $ws->setCellValue([7 + count($kol), $r], round($d['jumlahRata'], 1));
-        $ws->setCellValue([8 + count($kol), $r], count($d['baris']) ? 1 : 0);
+        $ws->setCellValue([8 + count($kol), $r], array_sum($d['totalBulan']));
+        $ws->setCellValue([9 + count($kol), $r], round($d['jumlahRata'], 1));
+        $ws->setCellValue([10 + count($kol), $r], count($d['baris']) ? 1 : 0);
         $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFont()->setBold(true);
         $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFill()->setFillType('solid')->getStartColor()->setRGB('E5E7EB');
 
-        $awalAngka = 6;
+        $awalAngka = 6; // mulai kolom Harga Beli; kolom harga ikut format ribuan
         $ws->getStyle($huruf($awalAngka) . ($r0 + 1) . ':' . $huruf($nKol - 1) . $r)->getNumberFormat()->setFormatCode('#,##0');
         $ws->getStyle($huruf($nKol - 1) . ($r0 + 1) . ':' . $huruf($nKol - 1) . $r)->getNumberFormat()->setFormatCode('#,##0.0');
         $ws->getStyle($huruf($nKol) . ($r0 + 1) . ':' . $huruf($nKol) . $r)->getNumberFormat()->setFormatCode('0.00%');
         $ws->getStyle('A' . $r0 . ':' . $huruf($nKol) . $r)->getBorders()->getAllBorders()->setBorderStyle('thin')->getColor()->setRGB('C8C8C8');
-        foreach ([1 => 6, 2 => 22, 3 => 26, 4 => 12, 5 => 44] as $c => $w) {
+        foreach ([1 => 6, 2 => 22, 3 => 26, 4 => 12, 5 => 44, 6 => 13, 7 => 13] as $c => $w) {
             $ws->getColumnDimensionByColumn($c)->setWidth($w);
         }
-        for ($c = 6; $c <= $nKol; $c++) {
+        for ($c = 8; $c <= $nKol; $c++) {
             $ws->getColumnDimensionByColumn($c)->setWidth($c >= $nKol - 2 ? 16 : 11);
         }
         $ws->freezePane('F' . ($r0 + 1));
@@ -310,7 +310,7 @@ class PenerimaanBarangController extends Controller
             [$dari, $sampai] = [$sampai, $dari];
         }
 
-        $produk = Product::orderBy('id')->get(['kode', 'kategori', 'jenis', 'label', 'name']);
+        $produk = Product::orderBy('id')->get(['kode', 'kategori', 'jenis', 'label', 'name', 'harga_beli', 'harga_jual', 'isi']);
 
         $namaBulanId = ['januari' => 1, 'februari' => 2, 'maret' => 3, 'april' => 4, 'mei' => 5, 'juni' => 6, 'juli' => 7, 'agustus' => 8, 'september' => 9, 'oktober' => 10, 'november' => 11, 'desember' => 12];
         // Edisi majalah dari nama produk Master: "Majalah Edisi 161 ( September 2026 )" => [161, 9, 2026]
@@ -397,14 +397,14 @@ class PenerimaanBarangController extends Controller
             if ($sembunyiKosong && ! $bulan) {
                 continue;
             }
-            $baris[] = ['kode' => $p->kode ?: '-', 'kategori' => $p->kategori, 'jenis' => $p->jenis, 'label' => (string) $p->label, 'nama' => $p->name, 'bulan' => $bulan];
+            $baris[] = ['kode' => $p->kode ?: '-', 'kategori' => $p->kategori, 'jenis' => $p->jenis, 'label' => (string) $p->label, 'nama' => $p->name, 'beli' => $p->harga_beli !== null ? (float) $p->harga_beli : null, 'jual' => $p->harga_jual !== null ? round((float) $p->harga_jual / max(1, (int) $p->isi)) : null, 'bulan' => $bulan];
         }
         // Label di penerimaan yang tidak ada di Master tetap ditampilkan supaya total tidak hilang
         if (! $kategori && ! $jenis && ! $pakaiEdisi) {
             $labelMaster = $produk->pluck('label')->filter()->flip();
             foreach ($perLabel as $label => $bulan) {
                 if (! isset($labelMaster[$label])) {
-                    $baris[] = ['kode' => '-', 'kategori' => '-', 'jenis' => '-', 'label' => (string) $label, 'nama' => '(label tidak ada di Master Product)', 'bulan' => $bulan];
+                    $baris[] = ['kode' => '-', 'kategori' => '-', 'jenis' => '-', 'label' => (string) $label, 'nama' => '(label tidak ada di Master Product)', 'beli' => null, 'jual' => null, 'bulan' => $bulan];
                 }
             }
         }

@@ -34,9 +34,11 @@
     $fmtPct = fn ($v) => $v ? number_format($v, 2, ',', '.') . '%' : '-';
 
     // Lebar kolom (%): angka tetap, sisanya untuk teks
-    $wBulan = $n <= 4 ? 8 : ($n <= 8 ? 6.2 : 4.6);
+    $pakaiHarga = $n <= 8; // harga beli/jual hanya jika rentang bulan tidak terlalu lebar
+    $wHrg = 5.5;
+    $wBulan = $n <= 4 ? 8 : ($n <= 6 ? 6.2 : ($n <= 8 ? 5.2 : 4.6));
     $wNo = 3.5; $wLabel = 7; $wTotal = 8; $wRata = 7.5; $wPct = 6;
-    $sisa = 100 - ($wNo + $wLabel + $n * $wBulan + $wTotal + $wRata + $wPct);
+    $sisa = 100 - ($wNo + $wLabel + $n * $wBulan + $wTotal + $wRata + $wPct + ($pakaiHarga ? 2 * $wHrg : 0));
     $pakaiJenis = $n <= 6;
     $wNama = $pakaiJenis ? $sisa * 0.6 : $sisa;
     $wJenis = $pakaiJenis ? $sisa * 0.4 : 0;
@@ -54,7 +56,7 @@
 <h1>Rekap Saldo Penerimaan &mdash; {{ $labelTotal }}</h1>
 <div class="sub">
     {{ implode(' · ', $filter) }} &middot; {{ count($baris) }} produk<br>
-    Rata-rata per bulan = total &divide; {{ $jumlahBulan }} bulan (bulan kosong dihitung 0). % Rata-rata = bagian rata-rata produk dari rata-rata seluruh produk yang tampil. Baris CANCEL tidak dihitung.
+    Rata-rata per bulan = total &divide; {{ $jumlahBulan }} bulan (bulan kosong dihitung 0). % Rata-rata = bagian rata-rata produk dari rata-rata seluruh produk yang tampil. Baris CANCEL tidak dihitung.@if($pakaiHarga) Harga Beli dari Master Product; Harga Jual per satuan (Harga Jual ÷ Isi, Rp).@else Harga Beli / Harga Jual tidak dimuat karena rentang bulan lebar; lihat di Excel.@endif
 </div>
 
 <table>
@@ -64,12 +66,14 @@
         <th style="width: {{ $wLabel }}%"></th>
         <th style="width: {{ $wNama }}%"></th>
         @if($pakaiJenis)<th style="width: {{ $wJenis }}%"></th>@endif
+        @if($pakaiHarga)<th style="width: {{ $wHrg }}%"></th><th style="width: {{ $wHrg }}%"></th>@endif
         @foreach($kolBulan as $m)<th style="width: {{ $wBulan }}%"></th>@endforeach
         <th style="width: {{ $wTotal }}%"></th><th style="width: {{ $wRata }}%"></th><th style="width: {{ $wPct }}%"></th>
     </tr>
     <tr>
         <th>No</th><th>Label</th><th>Nama Produk</th>
         @if($pakaiJenis)<th>Jenis</th>@endif
+        @if($pakaiHarga)<th>Harga<br>Beli</th><th>Harga<br>Jual</th>@endif
         @foreach($kolBulan as $m)<th>{{ $n === 1 ? $namaBulan[$m] : $bln[$m - 1] }}</th>@endforeach
         <th>Total</th><th>Rata-rata<br>per bulan</th><th>% Rata-<br>rata</th>
     </tr>
@@ -81,6 +85,10 @@
         <td class="l" style="white-space: nowrap">{{ $b['label'] }}</td>
         <td class="l">{{ $b['nama'] }}</td>
         @if($pakaiJenis)<td class="l">{{ $b['jenis'] }}</td>@endif
+        @if($pakaiHarga)
+            <td>{{ $b['beli'] !== null ? number_format($b['beli'], 0, ',', '.') : '-' }}</td>
+            <td>{{ $b['jual'] !== null ? number_format($b['jual'], 0, ',', '.') : '-' }}</td>
+        @endif
         @foreach($kolBulan as $m)
             <td class="{{ ($b['bulan'][$m] ?? 0) ? '' : 'kosong' }}">{{ $fmt($b['bulan'][$m] ?? 0) }}</td>
         @endforeach
@@ -89,11 +97,11 @@
         <td class="ringkas">{{ $fmtPct($b['persen']) }}</td>
     </tr>
 @empty
-    <tr><td colspan="{{ 6 + $n + ($pakaiJenis ? 1 : 0) }}" class="c">Tidak ada data.</td></tr>
+    <tr><td colspan="{{ 6 + $n + ($pakaiJenis ? 1 : 0) + ($pakaiHarga ? 2 : 0) }}" class="c">Tidak ada data.</td></tr>
 @endforelse
 @if(count($baris))
     <tr class="total">
-        <td colspan="{{ $pakaiJenis ? 4 : 3 }}" style="text-align:right">Total</td>
+        <td colspan="{{ 3 + ($pakaiJenis ? 1 : 0) + ($pakaiHarga ? 2 : 0) }}" style="text-align:right">Total</td>
         @foreach($kolBulan as $m)<td>{{ $fmt($totalBulan[$m]) }}</td>@endforeach
         <td>{{ $fmt(array_sum($totalBulan)) }}</td><td>{{ $fmtRata($jumlahRata) }}</td><td>100%</td>
     </tr>

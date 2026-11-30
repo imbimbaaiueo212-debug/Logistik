@@ -92,6 +92,8 @@
                 <th class="px-2 py-2 text-left">Jenis</th>
                 <th class="px-2 py-2 text-left">Label</th>
                 <th class="px-2 py-2 text-left">Nama Produk</th>
+                <th class="px-2 py-2 text-right">Harga Beli</th>
+                <th class="px-2 py-2 text-right">Harga Jual<br>(Satuan)</th>
                 @foreach($kolBulan as $m) <th class="px-2 py-2 text-right">{{ $dari === $sampai ? $namaBulan[$m] : $bln[$m - 1] }}</th> @endforeach
                 <th class="px-2 py-2 text-right bg-gray-100">Total {{ $labelTotal }}</th>
                 <th class="px-2 py-2 text-right bg-gray-100">Rata-rata<br>per bulan</th>
@@ -106,6 +108,8 @@
                 <td class="px-2 py-1.5">{{ $b['jenis'] }}</td>
                 <td class="px-2 py-1.5 whitespace-nowrap font-medium">{{ $b['label'] }}</td>
                 <td class="px-2 py-1.5">{{ $b['nama'] }}</td>
+                <td class="px-2 py-1.5 text-right whitespace-nowrap">{{ $b['beli'] !== null ? 'Rp ' . number_format($b['beli'], 0, ',', '.') : '-' }}</td>
+                <td class="px-2 py-1.5 text-right whitespace-nowrap">{{ $b['jual'] !== null ? 'Rp ' . number_format($b['jual'], 0, ',', '.') : '-' }}</td>
                 @foreach($kolBulan as $m)
                     <td class="px-2 py-1.5 text-right whitespace-nowrap {{ ($b['bulan'][$m] ?? 0) ? '' : 'text-gray-300' }}">{{ $fmt($b['bulan'][$m] ?? 0) }}</td>
                 @endforeach
@@ -114,13 +118,13 @@
                 <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{{ $fmtPct($b['persen']) }}</td>
             </tr>
         @empty
-            <tr><td colspan="{{ 8 + count($kolBulan) }}" class="px-3 py-8 text-center text-gray-400">Belum ada penerimaan untuk {{ $penuh ? 'tahun' : strtolower($namaRentang) }} {{ $tahun }}.</td></tr>
+            <tr><td colspan="{{ 10 + count($kolBulan) }}" class="px-3 py-8 text-center text-gray-400">Belum ada penerimaan untuk {{ $penuh ? 'tahun' : strtolower($namaRentang) }} {{ $tahun }}.</td></tr>
         @endforelse
         </tbody>
         @if(count($baris))
         <tfoot class="bg-gray-50 font-semibold sticky bottom-0">
             <tr class="border-t border-gray-300">
-                <td colspan="5" class="px-2 py-2 text-right">Total</td>
+                <td colspan="7" class="px-2 py-2 text-right">Total</td>
                 @foreach($kolBulan as $m) <td class="px-2 py-2 text-right whitespace-nowrap">{{ $fmt($totalBulan[$m]) }}</td> @endforeach
                 <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $fmt(array_sum($totalBulan)) }}</td>
                 <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $fmtRata($jumlahRata) }}</td>

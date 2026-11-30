@@ -16,6 +16,8 @@ class PenyesuaianHargaFile extends Model
             'surat'   => 'Surat permohonan / bukti',
             'data'    => 'Data perubahan harga',
             'lampiran' => 'Lampiran / bukti',
+            'bukti_acc_beli' => 'Bukti ACC Beli',
+            'bukti_acc_jual' => 'Bukti ACC Jual',
             'modul'   => 'Data perubahan: Modul & Raport',
             'seragam' => 'Data perubahan: Seragam, Tas & KPK',
             default   => $this->jenis,

@@ -93,6 +93,7 @@
                             @if($batch->catatan_review) &middot; {{ $batch->catatan_review }} @endif
                         </div>
                     @endif
+                    @include('master::penyesuaian_harga._bukti_acc')
                     <div class="pt-1 space-y-1">
                         @foreach($batch->files as $f)
                             <div class="flex items-center gap-1">
@@ -155,9 +156,20 @@
                     </div>
                     <div class="flex flex-wrap gap-4 items-start">
                         <form method="POST" id="formSetujui" action="{{ route('penyesuaian-harga.setujui', $batch->id) }}"
-                              onsubmit="return konfirmasiSetujui()"
-                              class="flex flex-wrap items-center gap-2">
+                              onsubmit="return konfirmasiSetujui()" enctype="multipart/form-data"
+                              class="flex flex-wrap items-end gap-2">
                             @csrf
+                            @if($errors->has('tanggal_acc') || $errors->has('bukti_acc'))
+                                <div class="w-full text-xs text-red-600">{{ $errors->first('tanggal_acc') ?: $errors->first('bukti_acc') }}</div>
+                            @endif
+                            <div>
+                                <label class="block text-[11px] text-gray-500 mb-0.5">Tanggal ACC <span class="text-red-500">*</span></label>
+                                <input type="date" name="tanggal_acc" value="{{ old('tanggal_acc') }}" required max="{{ now()->format('Y-m-d') }}" class="{{ $inp }}">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] text-gray-500 mb-0.5">Bukti ACC bertanda tangan (belum wajib)</label>
+                                <input type="file" name="bukti_acc" accept=".pdf,.jpg,.jpeg,.png" class="{{ $inp }}">
+                            </div>
                             <input type="text" name="catatan" placeholder="Catatan (opsional)" maxlength="500" class="{{ $inp }}">
                             <button class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">ACC Beli (<span id="jmlDipilih">0</span> dipilih)</button>
                         </form>
