@@ -1,0 +1,473 @@
+<?php
+
+namespace App\Modules\Pengadaan\Http\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Modules\Master\Models\Product;
+use App\Modules\Pengadaan\Models\PenerimaanBarang;
+use App\Modules\Pengadaan\Models\PenerimaanBarangLog;
+use App\Modules\Pengadaan\Services\PenerimaanImporter;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+/** Penerimaan barang (import Excel MBA + Majalah) dan rekap saldo per bulan. */
+class PenerimaanBarangController extends Controller
+{
+    private function izin(): void
+    {
+        abort_unless(Auth::check() && Auth::user()->hasModule('suplier'), 403);
+    }
+
+    private function daftarTahun(): array
+    {
+        $tahun = PenerimaanBarang::query()->selectRaw('YEAR(tanggal) as t')->distinct()->orderByDesc('t')->pluck('t')->map(fn ($t) => (int) $t)->all();
+        if (! in_array((int) date('Y'), $tahun, true)) {
+            array_unshift($tahun, (int) date('Y'));
+        }
+
+        return $tahun;
+    }
+
+    /** Daftar penerimaan + form import. */
+    public function index(Request $request)
+    {
+        $this->izin();
+
+        $q = PenerimaanBarang::query()->with('logTerakhir.user')->withCount('logs')->orderByDesc('tanggal')->orderByDesc('id');
+        if (in_array($request->get('sumber'), ['mba', 'majalah'], true)) {
+            $q->where('sumber', $request->get('sumber'));
+        }
+        if ($request->filled('tahun')) {
+            $q->whereYear('tanggal', (int) $request->get('tahun'));
+        }
+        if ($request->filled('bulan')) {
+            $q->whereMonth('tanggal', (int) $request->get('bulan'));
+        }
+        if ($request->filled('supplier')) {
+            $q->where('supplier', $request->get('supplier'));
+        }
+        if ($request->filled('label')) {
+            $q->where('label', 'like', '%' . trim($request->get('label')) . '%');
+        }
+        if ($request->filled('nama')) {
+            // Nama barang: dari Excel (bila ada) atau dari nama produk Master lewat Label
+            $n = '%' . trim($request->get('nama')) . '%';
+            $labelCocok = Product::where('name', 'like', $n)->whereNotNull('label')->pluck('label');
+            $q->where(fn ($w) => $w->where('nama_barang', 'like', $n)->orWhereIn('label', $labelCocok));
+        }
+        if ($request->filled('cari')) {
+            $c = '%' . trim($request->get('cari')) . '%';
+            $q->where(fn ($w) => $w->where('label', 'like', $c)->orWhere('nama_barang', 'like', $c)->orWhere('no_faktur', 'like', $c)->orWhere('keterangan', 'like', $c));
+        }
+
+        $rows = $q->paginate(50)->withQueryString();
+
+        // Nama produk dari Master bila di Excel kosong
+        $nama = Product::whereIn('label', $rows->pluck('label')->unique())->pluck('name', 'label');
+
+        return view('pengadaan::penerimaan.index', [
+            'rows'      => $rows,
+            'namaMaster' => $nama,
+            'tahunList' => $this->daftarTahun(),
+            'supplierList' => PenerimaanBarang::query()->whereNotNull('supplier')->where('supplier', '!=', '')->distinct()->orderBy('supplier')->pluck('supplier'),
+            'total'     => PenerimaanBarang::count(),
+        ]);
+    }
+
+    /** Import file Excel (hanya sheet Penerimaan MBA dan Penerimaan Majalah). */
+    public function import(Request $request, PenerimaanImporter $importer)
+    {
+        $this->izin();
+
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:20480'],
+        ], [
+            'file.required' => 'Pilih file Excel dulu.',
+            'file.mimes'    => 'File harus berformat Excel (xlsx atau xls).',
+            'file.max'      => 'Ukuran file maksimal 20 MB.',
+        ]);
+
+        @set_time_limit(180);
+
+        try {
+            $hasil = $importer->import($request->file('file')->getRealPath(), Auth::id());
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        $pesan = 'Import selesai: <b>' . $hasil['total_baru'] . '</b> baris baru tersimpan.';
+        foreach ($hasil['sheet'] as $nama => $h) {
+            $pesan .= '<br>&bull; ' . e($nama) . ': ' . $h['baru'] . ' baru';
+            if ($h['dobel']) {
+                $pesan .= ', ' . $h['dobel'] . ' sudah ada (dilewati)';
+            }
+            if ($h['kosong']) {
+                $pesan .= ', ' . $h['kosong'] . ' baris tidak lengkap (dilewati)';
+            }
+        }
+
+        return redirect()->route('penerimaan-barang.index')->with('success', $pesan);
+    }
+
+    /** Form edit satu baris penerimaan + riwayat perubahannya. */
+    public function edit(int $id)
+    {
+        $this->izin();
+
+        return view('pengadaan::penerimaan.edit', [
+            'r'     => PenerimaanBarang::findOrFail($id),
+            'logs'  => PenerimaanBarangLog::with('user')->where('penerimaan_barang_id', $id)->latest('id')->get(),
+            'namaMaster' => Product::where('label', PenerimaanBarang::findOrFail($id)->label)->value('name'),
+        ]);
+    }
+
+    /** Simpan edit; setiap perubahan dicatat (apa yang berubah + alasan). */
+    public function update(Request $request, int $id)
+    {
+        $this->izin();
+        $r = PenerimaanBarang::findOrFail($id);
+
+        $data = $request->validate([
+            'tanggal'     => ['required', 'date'],
+            'no_faktur'   => ['nullable', 'string', 'max:80'],
+            'supplier'    => ['nullable', 'string', 'max:150'],
+            'label'       => ['required', 'string', 'max:80'],
+            'nama_barang' => ['nullable', 'string', 'max:255'],
+            'jumlah'      => ['required', 'integer'],
+            'keterangan'  => ['nullable', 'string', 'max:2000'],
+            'alasan'      => ['required', 'string', 'max:500'],
+        ], [
+            'alasan.required' => 'Isi keterangan perubahan (alasan mengubah data ini).',
+            'jumlah.integer'  => 'Jumlah harus angka bulat.',
+        ]);
+
+        $nama = [
+            'tanggal' => 'Tanggal', 'no_faktur' => 'No Faktur', 'supplier' => 'Supplier', 'label' => 'Label',
+            'nama_barang' => 'Nama Barang', 'jumlah' => 'Jumlah', 'keterangan' => 'Keterangan',
+        ];
+        $baru = [];
+        foreach (array_keys($nama) as $k) {
+            $v = isset($data[$k]) ? trim((string) $data[$k]) : '';
+            $baru[$k] = $v === '' ? null : $v;
+        }
+        $baru['jumlah'] = (int) $data['jumlah'];
+
+        $ubah = [];
+        foreach ($nama as $k => $judul) {
+            $lama = $k === 'tanggal' ? $r->tanggal->format('Y-m-d') : $r->{$k};
+            $now  = $baru[$k];
+            if ((string) $lama === (string) $now) {
+                continue;
+            }
+            $tampil = fn ($x) => ($x === null || $x === '') ? '(kosong)' : ($k === 'tanggal' ? \Carbon\Carbon::parse($x)->format('d/m/Y') : (string) $x);
+            $ubah[] = "{$judul}: " . $tampil($lama) . ' → ' . $tampil($now);
+        }
+        if (! $ubah) {
+            return back()->withInput()->with('error', 'Tidak ada data yang diubah.');
+        }
+
+        DB::transaction(function () use ($r, $baru, $ubah, $data) {
+            $r->update($baru + ['batal' => $baru['keterangan'] !== null && stripos($baru['keterangan'], 'cancel') === 0]);
+            PenerimaanBarangLog::create([
+                'penerimaan_barang_id' => $r->id,
+                'user_id'   => Auth::id(),
+                'perubahan' => implode("\n", $ubah),
+                'alasan'    => trim($data['alasan']),
+            ]);
+        });
+
+        return redirect()->route('penerimaan-barang.edit', $r->id)->with('success', 'Perubahan tersimpan dan dicatat di riwayat.');
+    }
+
+    public function hapus(int $id)
+    {
+        $this->izin();
+        PenerimaanBarang::findOrFail($id)->delete();
+
+        return back()->with('success', 'Baris penerimaan dihapus.');
+    }
+
+    /** Rekap saldo penerimaan per produk, kolom Januari sampai Desember untuk satu tahun. */
+    public function rekap(Request $request)
+    {
+        $this->izin();
+
+        return view('pengadaan::penerimaan.rekap', $this->olahRekap($request));
+    }
+
+    /** Unduh rekap (filter yang sedang tampil ikut terbawa) sebagai PDF. */
+    public function rekapPdf(Request $request)
+    {
+        $this->izin();
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pengadaan::penerimaan.pdf_rekap', $this->olahRekap($request))
+            ->setPaper('a4', 'landscape')
+            ->setOptions(['enable_php' => true, 'isPhpEnabled' => true])
+            ->stream('Rekap-Saldo-Penerimaan.pdf');
+    }
+
+    /** Unduh rekap sebagai Excel (.xlsx). */
+    public function rekapExcel(Request $request)
+    {
+        $this->izin();
+
+        if (! class_exists(\PhpOffice\PhpSpreadsheet\Spreadsheet::class)) {
+            return back()->with('error', 'Pembuat Excel belum terpasang (paket maatwebsite/excel / phpoffice/phpspreadsheet).');
+        }
+
+        $d = $this->olahRekap($request);
+        $kol = range($d['dari'], $d['sampai']);
+        $namaBln = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        $labelTotal = ($d['dari'] === 1 && $d['sampai'] === 12) ? (string) $d['tahun']
+            : ($d['dari'] === $d['sampai'] ? $namaBln[$d['dari']] : $namaBln[$d['dari']] . ' - ' . $namaBln[$d['sampai']]) . ' ' . $d['tahun'];
+
+        $buku = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $ws = $buku->getActiveSheet();
+        $ws->setTitle('Rekap Saldo');
+        $ws->setCellValue('A1', 'biMBA-AIUEO Logistik');
+        $ws->setCellValue('A2', 'Rekap Saldo Penerimaan ' . $labelTotal);
+        $ws->getStyle('A1')->getFont()->setBold(true)->setSize(12)->getColor()->setRGB('E85D2A');
+        $ws->getStyle('A2')->getFont()->setBold(true)->setSize(14);
+
+        $kepala = ['No', 'Kategori', 'Jenis', 'Label', 'Nama Produk'];
+        foreach ($kol as $m) {
+            $kepala[] = $namaBln[$m];
+        }
+        array_push($kepala, 'Total ' . $labelTotal, 'Rata-rata per bulan', '% Rata-rata');
+
+        $r0 = 4;
+        foreach ($kepala as $i => $t) {
+            $ws->setCellValue([$i + 1, $r0], $t);
+        }
+        $nKol = count($kepala);
+        $huruf = fn (int $n) => \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($n);
+        $ws->getStyle('A' . $r0 . ':' . $huruf($nKol) . $r0)->applyFromArray([
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => '162749']],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center', 'wrapText' => true],
+        ]);
+
+        $r = $r0;
+        foreach ($d['baris'] as $i => $b) {
+            $r++;
+            $v = [$i + 1, $b['kategori'], $b['jenis'], $b['label'], $b['nama']];
+            foreach ($kol as $m) {
+                $v[] = $b['bulan'][$m] ?? 0;
+            }
+            array_push($v, $b['total'], round($b['rata'], 1), round($b['persen'], 2) / 100);
+            foreach ($v as $c => $nilai) {
+                $ws->setCellValue([$c + 1, $r], $nilai);
+            }
+        }
+        // baris total
+        $r++;
+        $ws->setCellValue([5, $r], 'Total');
+        foreach ($kol as $c => $m) {
+            $ws->setCellValue([6 + $c, $r], $d['totalBulan'][$m]);
+        }
+        $ws->setCellValue([6 + count($kol), $r], array_sum($d['totalBulan']));
+        $ws->setCellValue([7 + count($kol), $r], round($d['jumlahRata'], 1));
+        $ws->setCellValue([8 + count($kol), $r], count($d['baris']) ? 1 : 0);
+        $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFont()->setBold(true);
+        $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFill()->setFillType('solid')->getStartColor()->setRGB('E5E7EB');
+
+        $awalAngka = 6;
+        $ws->getStyle($huruf($awalAngka) . ($r0 + 1) . ':' . $huruf($nKol - 1) . $r)->getNumberFormat()->setFormatCode('#,##0');
+        $ws->getStyle($huruf($nKol - 1) . ($r0 + 1) . ':' . $huruf($nKol - 1) . $r)->getNumberFormat()->setFormatCode('#,##0.0');
+        $ws->getStyle($huruf($nKol) . ($r0 + 1) . ':' . $huruf($nKol) . $r)->getNumberFormat()->setFormatCode('0.00%');
+        $ws->getStyle('A' . $r0 . ':' . $huruf($nKol) . $r)->getBorders()->getAllBorders()->setBorderStyle('thin')->getColor()->setRGB('C8C8C8');
+        foreach ([1 => 6, 2 => 22, 3 => 26, 4 => 12, 5 => 44] as $c => $w) {
+            $ws->getColumnDimensionByColumn($c)->setWidth($w);
+        }
+        for ($c = 6; $c <= $nKol; $c++) {
+            $ws->getColumnDimensionByColumn($c)->setWidth($c >= $nKol - 2 ? 16 : 11);
+        }
+        $ws->freezePane('F' . ($r0 + 1));
+
+        return response()->streamDownload(function () use ($buku) {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($buku))->save('php://output');
+        }, 'Rekap-Saldo-Penerimaan.xlsx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
+    /** Hitung data rekap (dipakai halaman, PDF, dan Excel). */
+    private function olahRekap(Request $request): array
+    {
+
+        $tahunList = $this->daftarTahun();
+        $tahun = (int) $request->get('tahun', $tahunList[0] ?? date('Y'));
+        $sumber = in_array($request->get('sumber'), ['mba', 'majalah'], true) ? $request->get('sumber') : null;
+
+        $supplier = trim((string) $request->get('supplier')) ?: null;
+        $kategori = trim((string) $request->get('kategori')) ?: null;
+        $jenis    = trim((string) $request->get('jenis')) ?: null;
+        $labelCari = strtolower(trim((string) $request->get('label')));
+
+        // Rentang bulan: dari - sampai (kosong = Januari / Desember); kalau terbalik ditukar
+        $dari   = max(1, min(12, (int) $request->get('dari') ?: 1));
+        $sampai = max(1, min(12, (int) $request->get('sampai') ?: 12));
+        if ($dari > $sampai) {
+            [$dari, $sampai] = [$sampai, $dari];
+        }
+
+        $produk = Product::orderBy('id')->get(['kode', 'kategori', 'jenis', 'label', 'name']);
+
+        $namaBulanId = ['januari' => 1, 'februari' => 2, 'maret' => 3, 'april' => 4, 'mei' => 5, 'juni' => 6, 'juli' => 7, 'agustus' => 8, 'september' => 9, 'oktober' => 10, 'november' => 11, 'desember' => 12];
+        // Edisi majalah dari nama produk Master: "Majalah Edisi 161 ( September 2026 )" => [161, 9, 2026]
+        $edisiDari = function (?string $nama) use ($namaBulanId): ?array {
+            if (! $nama || ! preg_match('/edisi\s+(\d+)/i', $nama, $m)) {
+                return null;
+            }
+            $bln = $thn = null;
+            if (preg_match('/\(\s*([A-Za-z]+)\s+(\d{4})\s*\)/', $nama, $x) && isset($namaBulanId[strtolower($x[1])])) {
+                $bln = $namaBulanId[strtolower($x[1])];
+                $thn = (int) $x[2];
+            }
+
+            return [(int) $m[1], $bln, $thn];
+        };
+        $edisiLabel = [];   // label => [no, bulan, tahun]
+        $edisiList = [];
+        foreach ($produk as $p) {
+            if ($e = $edisiDari($p->name)) {
+                $edisiLabel[$p->label] = $e;
+                $edisiList[$e[0]] = $p->name;
+            }
+        }
+        ksort($edisiList);
+
+        // Majalah: bulan dihitung menurut tanggal terima (bawaan) atau bulan edisi; Penerimaan MBA selalu menurut tanggal terima
+        $bulanMajalah = $request->get('bulan_majalah') === 'edisi' ? 'edisi' : 'terima';
+
+        $perLabel = [];
+        $tambah = function (string $label, int $bln, int $jml) use (&$perLabel) {
+            $perLabel[$label][$bln] = ($perLabel[$label][$bln] ?? 0) + $jml;
+        };
+
+        $dasar = PenerimaanBarang::query()->where('batal', false)->when($supplier, fn ($q) => $q->where('supplier', $supplier));
+
+        if ($sumber !== 'majalah') {
+            (clone $dasar)->where('sumber', 'mba')
+                ->whereYear('tanggal', $tahun)->whereMonth('tanggal', '>=', $dari)->whereMonth('tanggal', '<=', $sampai)
+                ->selectRaw('label, MONTH(tanggal) as bln, SUM(jumlah) as total')->groupBy('label', DB::raw('MONTH(tanggal)'))->get()
+                ->each(fn ($a) => $tambah($a->label, (int) $a->bln, (int) $a->total));
+        }
+        if ($sumber !== 'mba') {
+            foreach ((clone $dasar)->where('sumber', 'majalah')->get(['label', 'tanggal', 'jumlah']) as $r) {
+                $e = $edisiLabel[$r->label] ?? null;
+                if ($bulanMajalah === 'edisi' && $e && $e[1] && $e[2]) {
+                    [$thn, $bln] = [$e[2], $e[1]];
+                } else {
+                    [$thn, $bln] = [(int) $r->tanggal->format('Y'), (int) $r->tanggal->format('n')];
+                }
+                if ($thn === $tahun && $bln >= $dari && $bln <= $sampai) {
+                    $tambah($r->label, $bln, (int) $r->jumlah);
+                }
+            }
+        }
+
+        // Filter edisi majalah (khusus produk majalah): dari edisi - sampai edisi
+        $edisiDariNo = (int) $request->get('edisi_dari') ?: null;
+        $edisiSampaiNo = (int) $request->get('edisi_sampai') ?: null;
+        if ($edisiDariNo && $edisiSampaiNo && $edisiDariNo > $edisiSampaiNo) {
+            [$edisiDariNo, $edisiSampaiNo] = [$edisiSampaiNo, $edisiDariNo];
+        }
+        $pakaiEdisi = $edisiDariNo || $edisiSampaiNo;
+
+        // Semua produk Master ditampilkan (urutan Master), sama seperti SALDO AKHIR di Excel; angka diambil dari penerimaan per Label.
+        // "Sembunyikan yang kosong" = hanya produk yang ada penerimaannya pada rentang ini.
+        $sembunyiKosong = $request->boolean('kosong');
+        $cari = strtolower(trim((string) $request->get('cari')));
+
+        $baris = [];
+        foreach ($produk as $p) {
+            if ($kategori && $p->kategori !== $kategori) {
+                continue;
+            }
+            if ($jenis && $p->jenis !== $jenis) {
+                continue;
+            }
+            if ($pakaiEdisi) {
+                $no = ($edisiDari($p->name)[0] ?? null);
+                if ($no === null || ($edisiDariNo && $no < $edisiDariNo) || ($edisiSampaiNo && $no > $edisiSampaiNo)) {
+                    continue;
+                }
+            }
+            $bulan = ($p->label !== null && $p->label !== '') ? ($perLabel[$p->label] ?? []) : [];
+            if ($sembunyiKosong && ! $bulan) {
+                continue;
+            }
+            $baris[] = ['kode' => $p->kode ?: '-', 'kategori' => $p->kategori, 'jenis' => $p->jenis, 'label' => (string) $p->label, 'nama' => $p->name, 'bulan' => $bulan];
+        }
+        // Label di penerimaan yang tidak ada di Master tetap ditampilkan supaya total tidak hilang
+        if (! $kategori && ! $jenis && ! $pakaiEdisi) {
+            $labelMaster = $produk->pluck('label')->filter()->flip();
+            foreach ($perLabel as $label => $bulan) {
+                if (! isset($labelMaster[$label])) {
+                    $baris[] = ['kode' => '-', 'kategori' => '-', 'jenis' => '-', 'label' => (string) $label, 'nama' => '(label tidak ada di Master Product)', 'bulan' => $bulan];
+                }
+            }
+        }
+        if ($labelCari !== '') {
+            $baris = array_filter($baris, fn ($b) => str_contains(strtolower($b['label']), $labelCari));
+        }
+        if ($cari !== '') {
+            $baris = array_filter($baris, fn ($b) => str_contains(strtolower($b['label'] . ' ' . $b['nama'] . ' ' . $b['jenis'] . ' ' . $b['kategori']), $cari));
+        }
+        $baris = array_values($baris);
+
+        // Rata-rata per bulan = total / jumlah bulan dalam rentang (bulan kosong ikut dihitung 0).
+        // Total bawah menghitung tiap Label sekali (bila beberapa produk Master memakai Label yang sama, angkanya sama di tiap baris seperti di Excel).
+        $jumlahBulan = $sampai - $dari + 1;
+        $totalBulan = array_fill(1, 12, 0);
+        $jumlahRata = 0.0;
+        $sudahHitung = [];
+        $labelKembar = 0;
+        foreach ($baris as &$b) {
+            $b['total'] = array_sum($b['bulan']);
+            $b['rata']  = $b['total'] / $jumlahBulan;
+            if ($b['label'] === '' || ! isset($sudahHitung[$b['label']])) {
+                $sudahHitung[$b['label']] = true;
+                $jumlahRata += $b['rata'];
+                foreach ($b['bulan'] as $m => $v) {
+                    $totalBulan[$m] += $v;
+                }
+            } elseif ($b['total'] > 0) {
+                $labelKembar++;
+            }
+        }
+        unset($b);
+        // Persen = bagian rata-rata produk dari rata-rata seluruh produk yang tampil
+        foreach ($baris as &$b) {
+            $b['persen'] = $jumlahRata > 0 ? $b['rata'] / $jumlahRata * 100 : 0;
+        }
+        unset($b);
+
+        $supplierList = PenerimaanBarang::query()->whereNotNull('supplier')->where('supplier', '!=', '')->distinct()->orderBy('supplier')->pluck('supplier');
+        $kategoriList = Product::whereNotNull('kategori')->where('kategori', '!=', '')->distinct()->orderBy('kategori')->pluck('kategori');
+        $jenisList = Product::whereNotNull('jenis')->where('jenis', '!=', '')->when($kategori, fn ($q) => $q->where('kategori', $kategori))->distinct()->orderBy('jenis')->pluck('jenis');
+
+        return [
+            'baris'      => $baris,
+            'labelKembar' => $labelKembar,
+            'edisiList'  => $edisiList,
+            'fEdisiDari' => $edisiDariNo,
+            'fEdisiSampai' => $edisiSampaiNo,
+            'bulanMajalah' => $bulanMajalah,
+            'totalBulan' => $totalBulan,
+            'tahun'      => $tahun,
+            'tahunList'  => $tahunList,
+            'sumber'     => $sumber,
+            'dari'       => $dari,
+            'sampai'     => $sampai,
+            'jumlahBulan' => $jumlahBulan,
+            'jumlahRata' => $jumlahRata,
+            'supplierList' => $supplierList,
+            'kategoriList' => $kategoriList,
+            'jenisList'  => $jenisList,
+            'fSupplier'  => $supplier,
+            'fKategori'  => $kategori,
+            'fJenis'     => $jenis,
+        ];
+    }
+}

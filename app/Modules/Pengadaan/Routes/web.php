@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 use App\Modules\Pengadaan\Http\Controllers\GoodsReceiptController;
 use App\Modules\Pengadaan\Http\Controllers\PurchaseOrderController;
 use App\Modules\Pengadaan\Http\Controllers\QuotationController;
+use App\Modules\Pengadaan\Http\Controllers\PenerimaanBarangController;
 
 // ====================== PURCHASE ORDER ======================
 Route::prefix('po')->name('po.')->group(function () {
@@ -37,3 +38,16 @@ Route::post('quotation/{id}/convert/{supplier}', [QuotationController::class, 'c
 Route::post('/quotation/{id}/approve', [QuotationController::class, 'approve'])->name('quotation.approve');
 Route::post('/quotation/{id}/reject', [QuotationController::class, 'reject'])->name('quotation.reject');
 Route::post('/quotation/{id}/send', [QuotationController::class, 'send'])->name('quotation.send');
+
+
+// ====================== PENERIMAAN BARANG (import Excel MBA + Majalah) & REKAP SALDO PER BULAN ======================
+Route::prefix('penerimaan-barang')->name('penerimaan-barang.')->middleware('auth')->group(function () {
+    Route::get('/', [PenerimaanBarangController::class, 'index'])->name('index');
+    Route::post('/import', [PenerimaanBarangController::class, 'import'])->name('import');
+    Route::get('/rekap', [PenerimaanBarangController::class, 'rekap'])->name('rekap');
+    Route::get('/rekap/pdf', [PenerimaanBarangController::class, 'rekapPdf'])->name('rekap.pdf');
+    Route::get('/rekap/excel', [PenerimaanBarangController::class, 'rekapExcel'])->name('rekap.excel');
+    Route::get('/{id}/edit', [PenerimaanBarangController::class, 'edit'])->whereNumber('id')->name('edit');
+    Route::post('/{id}/ubah', [PenerimaanBarangController::class, 'update'])->whereNumber('id')->name('update');
+    Route::post('/{id}/hapus', [PenerimaanBarangController::class, 'hapus'])->whereNumber('id')->name('hapus');
+});

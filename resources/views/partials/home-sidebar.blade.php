@@ -280,7 +280,7 @@
 
         {{-- Pembelian: Quotation (aktif) dan Penerimaan (menyusul) --}}
         @if($__u->hasModule('suplier'))
-        @php $hsPembelianActive = request()->routeIs('quotation.*'); @endphp
+        @php $hsPembelianActive = request()->routeIs(['quotation.*', 'penerimaan-barang.*']); @endphp
         <button type="button" data-hs-toggle="#hs-pembelian" class="hs-toggle {{ $hsPembelianActive ? 'open has-active' : '' }}">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h14l-1.5 8H8L6 3H3"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg>
@@ -291,7 +291,8 @@
         <div id="hs-pembelian" class="hs-sub {{ $hsPembelianActive ? 'open' : '' }}">
             <div class="hs-sub-inner">
                 <a href="{{ route('quotation.index') }}" class="hs-sub-link {{ request()->routeIs('quotation.*') ? 'active' : '' }}">Quotation</a>
-                <div class="hs-soon">Penerimaan <span class="hs-badge-soon">segera</span></div>
+                <a href="{{ route('penerimaan-barang.index') }}" class="hs-sub-link {{ request()->routeIs('penerimaan-barang.index') ? 'active' : '' }}">Penerimaan</a>
+                <a href="{{ route('penerimaan-barang.rekap') }}" class="hs-sub-link {{ request()->routeIs('penerimaan-barang.rekap') ? 'active' : '' }}">Rekap Saldo per Bulan</a>
             </div>
         </div>
         @endif

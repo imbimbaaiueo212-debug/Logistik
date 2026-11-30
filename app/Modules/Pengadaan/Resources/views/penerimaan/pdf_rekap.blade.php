@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Rekap Saldo Penerimaan</title>
+<style>
+    @page { margin: 20px 24px 32px 24px; }
+    body { font-family: DejaVu Sans, sans-serif; font-size: 8pt; color: #111; }
+    .merek { font-size: 11pt; font-weight: bold; color: #E85D2A; margin: 0 0 4px; }
+    h1 { font-size: 13pt; margin: 0 0 3px; }
+    .sub { color: #555; font-size: 7.5pt; margin-bottom: 8px; line-height: 1.5; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th { background: #162749; color: #fff; padding: 4px 3px; text-align: center; vertical-align: middle; font-size: 7.5pt; border: 1px solid #44557a; }
+    tr.spacer th { padding: 0; border: 0; height: 0; line-height: 0; font-size: 0; background: transparent; }
+    td { padding: 3px 3px; font-size: 7.5pt; border: 1px solid #c8c8c8; text-align: right; white-space: nowrap; }
+    td.l { text-align: left; white-space: normal; }
+    td.c { text-align: center; }
+    td.kosong { color: #bbb; }
+    tr.total td { background: #e5e7eb; font-weight: bold; }
+    .ringkas { background: #f3f4f6; }
+</style>
+</head>
+<body>
+@php
+    $namaBulan = [1=>'Januari',2=>'Februari',3=>'Maret',4=>'April',5=>'Mei',6=>'Juni',7=>'Juli',8=>'Agustus',9=>'September',10=>'Oktober',11=>'November',12=>'Desember'];
+    $bln = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    $kolBulan = range($dari, $sampai);
+    $n = count($kolBulan);
+    $penuh = ($dari === 1 && $sampai === 12);
+    $namaRentang = $dari === $sampai ? $namaBulan[$dari] : $namaBulan[$dari] . ' - ' . $namaBulan[$sampai];
+    $labelTotal = ($penuh ? '' : $namaRentang . ' ') . $tahun;
+    $fmt = fn ($v) => $v ? number_format($v, 0, ',', '.') : '-';
+    $fmtRata = fn ($v) => $v ? rtrim(rtrim(number_format($v, 1, ',', '.'), '0'), ',') : '-';
+    $fmtPct = fn ($v) => $v ? number_format($v, 2, ',', '.') . '%' : '-';
+
+    // Lebar kolom (%): angka tetap, sisanya untuk teks
+    $wBulan = $n <= 4 ? 8 : ($n <= 8 ? 6.2 : 4.6);
+    $wNo = 3.5; $wLabel = 7; $wTotal = 8; $wRata = 7.5; $wPct = 6;
+    $sisa = 100 - ($wNo + $wLabel + $n * $wBulan + $wTotal + $wRata + $wPct);
+    $pakaiJenis = $n <= 6;
+    $wNama = $pakaiJenis ? $sisa * 0.6 : $sisa;
+    $wJenis = $pakaiJenis ? $sisa * 0.4 : 0;
+
+    $filter = [];
+    if ($sumber) { $filter[] = $sumber === 'mba' ? 'Penerimaan MBA' : 'Penerimaan Majalah'; }
+    if ($fSupplier) { $filter[] = 'Supplier: ' . $fSupplier; }
+    if ($fKategori) { $filter[] = 'Kategori: ' . $fKategori; }
+    if ($fJenis) { $filter[] = 'Jenis: ' . $fJenis; }
+    if (request('label')) { $filter[] = 'Label: ' . request('label'); }
+    if ($fEdisiDari || $fEdisiSampai) { $filter[] = 'Edisi majalah: ' . ($fEdisiDari ?: '...') . ' - ' . ($fEdisiSampai ?: '...'); }
+    $filter[] = 'Bulan majalah menurut ' . ($bulanMajalah === 'edisi' ? 'bulan edisi' : 'tanggal terima');
+@endphp
+<div class="merek">biMBA-AIUEO Logistik</div>
+<h1>Rekap Saldo Penerimaan &mdash; {{ $labelTotal }}</h1>
+<div class="sub">
+    {{ implode(' · ', $filter) }} &middot; {{ count($baris) }} produk<br>
+    Rata-rata per bulan = total &divide; {{ $jumlahBulan }} bulan (bulan kosong dihitung 0). % Rata-rata = bagian rata-rata produk dari rata-rata seluruh produk yang tampil. Baris CANCEL tidak dihitung.
+</div>
+
+<table>
+<thead>
+    <tr class="spacer">
+        <th style="width: {{ $wNo }}%"></th>
+        <th style="width: {{ $wLabel }}%"></th>
+        <th style="width: {{ $wNama }}%"></th>
+        @if($pakaiJenis)<th style="width: {{ $wJenis }}%"></th>@endif
+        @foreach($kolBulan as $m)<th style="width: {{ $wBulan }}%"></th>@endforeach
+        <th style="width: {{ $wTotal }}%"></th><th style="width: {{ $wRata }}%"></th><th style="width: {{ $wPct }}%"></th>
+    </tr>
+    <tr>
+        <th>No</th><th>Label</th><th>Nama Produk</th>
+        @if($pakaiJenis)<th>Jenis</th>@endif
+        @foreach($kolBulan as $m)<th>{{ $n === 1 ? $namaBulan[$m] : $bln[$m - 1] }}</th>@endforeach
+        <th>Total</th><th>Rata-rata<br>per bulan</th><th>% Rata-<br>rata</th>
+    </tr>
+</thead>
+<tbody>
+@forelse($baris as $i => $b)
+    <tr>
+        <td class="c">{{ $i + 1 }}</td>
+        <td class="l" style="white-space: nowrap">{{ $b['label'] }}</td>
+        <td class="l">{{ $b['nama'] }}</td>
+        @if($pakaiJenis)<td class="l">{{ $b['jenis'] }}</td>@endif
+        @foreach($kolBulan as $m)
+            <td class="{{ ($b['bulan'][$m] ?? 0) ? '' : 'kosong' }}">{{ $fmt($b['bulan'][$m] ?? 0) }}</td>
+        @endforeach
+        <td class="ringkas"><b>{{ $fmt($b['total']) }}</b></td>
+        <td class="ringkas">{{ $fmtRata($b['rata']) }}</td>
+        <td class="ringkas">{{ $fmtPct($b['persen']) }}</td>
+    </tr>
+@empty
+    <tr><td colspan="{{ 6 + $n + ($pakaiJenis ? 1 : 0) }}" class="c">Tidak ada data.</td></tr>
+@endforelse
+@if(count($baris))
+    <tr class="total">
+        <td colspan="{{ $pakaiJenis ? 4 : 3 }}" style="text-align:right">Total</td>
+        @foreach($kolBulan as $m)<td>{{ $fmt($totalBulan[$m]) }}</td>@endforeach
+        <td>{{ $fmt(array_sum($totalBulan)) }}</td><td>{{ $fmtRata($jumlahRata) }}</td><td>100%</td>
+    </tr>
+@endif
+</tbody>
+</table>
+
+<script type="text/php">
+    if (isset($pdf)) {
+        $font  = $fontMetrics->get_font('DejaVu Sans', 'normal');
+        $size  = 8;
+        $warna = [0.35, 0.35, 0.35];
+        $y     = $pdf->get_height() - 22;
+        $lebarKanan = $fontMetrics->get_text_width('Halaman 99 dari 99', $font, $size);
+
+        $pdf->line(24, $y - 6, $pdf->get_width() - 24, $y - 6, [0.75, 0.75, 0.75], 0.5);
+        $pdf->page_text(24, $y, 'Dibuat {{ now()->format('d/m/Y H:i') }}', $font, $size, $warna);
+        $pdf->page_text($pdf->get_width() - 24 - $lebarKanan, $y, 'Halaman {PAGE_NUM} dari {PAGE_COUNT}', $font, $size, $warna);
+    }
+</script>
+</body>
+</html>
