@@ -234,7 +234,7 @@ class PenerimaanBarangController extends Controller
         foreach ($kol as $m) {
             $kepala[] = $namaBln[$m];
         }
-        array_push($kepala, 'Total ' . $labelTotal, 'Nilai Pembelian (Total x Harga Beli)', 'Nilai Penjualan (Total x Harga Jual)', 'Margin % (Penjualan vs Pembelian)', 'Rata-rata per bulan', '% Rata-rata');
+        array_push($kepala, 'Total ' . $labelTotal, 'Nilai Pembelian (Total x Harga Beli)', 'Nilai Penjualan (Total x Harga Jual)', 'Persentase HRG Beli & Jual', 'Rata-rata per bulan', '% Rata-rata');
 
         $r0 = 4;
         foreach ($kepala as $i => $t) {

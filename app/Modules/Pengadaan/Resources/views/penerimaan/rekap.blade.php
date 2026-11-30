@@ -98,7 +98,7 @@
                 <th class="px-2 py-2 text-right bg-gray-100">Total {{ $labelTotal }}</th>
                 <th class="px-2 py-2 text-right bg-gray-100">Nilai Pembelian<br><span class="font-normal">(Total &times; Harga Beli)</span></th>
                 <th class="px-2 py-2 text-right bg-gray-100">Nilai Penjualan<br><span class="font-normal">(Total &times; Harga Jual)</span></th>
-                <th class="px-2 py-2 text-right bg-gray-100">Margin %<br><span class="font-normal">(Jual vs Beli)</span></th>
+                <th class="px-2 py-2 text-right bg-gray-100">Persentase<br>HRG Beli &amp; Jual</th>
                 <th class="px-2 py-2 text-right bg-gray-100">Rata-rata<br>per bulan</th>
                 <th class="px-2 py-2 text-right bg-gray-100">% Rata-rata</th>
             </tr>

@@ -60,7 +60,7 @@
 <h1>Rekap Saldo Penerimaan &mdash; {{ $labelTotal }}</h1>
 <div class="sub">
     {{ implode(' · ', $filter) }} &middot; {{ count($baris) }} produk<br>
-    Rata-rata per bulan = total &divide; {{ $jumlahBulan }} bulan (bulan kosong dihitung 0). % Rata-rata = bagian rata-rata produk dari rata-rata seluruh produk yang tampil. Baris CANCEL tidak dihitung.@if($pakaiNilai) Nilai = total diterima &times; harga Master (Harga Beli; Harga Jual per satuan = Harga Jual &divide; Isi). Margin % = (Nilai Penjualan &minus; Nilai Pembelian) &divide; Nilai Pembelian.@else Nilai dan harga tidak dimuat karena rentang bulan lebar; lihat di Excel.@endif
+    Rata-rata per bulan = total &divide; {{ $jumlahBulan }} bulan (bulan kosong dihitung 0). % Rata-rata = bagian rata-rata produk dari rata-rata seluruh produk yang tampil. Baris CANCEL tidak dihitung.@if($pakaiNilai) Nilai = total diterima &times; harga Master (Harga Beli; Harga Jual per satuan = Harga Jual &divide; Isi). Persentase HRG Beli &amp; Jual = (Nilai Penjualan &minus; Nilai Pembelian) &divide; Nilai Pembelian.@else Nilai dan harga tidak dimuat karena rentang bulan lebar; lihat di Excel.@endif
 </div>
 
 <table>
@@ -79,7 +79,7 @@
         @if($pakaiJenis)<th>Jenis</th>@endif
         @if($pakaiHarga)<th>Harga<br>Beli</th><th>Harga<br>Jual</th>@endif
         @foreach($kolBulan as $m)<th>{{ $n === 1 ? $namaBulan[$m] : $bln[$m - 1] }}</th>@endforeach
-        <th>Total</th>@if($pakaiNilai)<th>Nilai<br>Pembelian</th><th>Nilai<br>Penjualan</th><th>Margin<br>%</th>@endif<th>Rata-rata<br>per bulan</th><th>% Rata-<br>rata</th>
+        <th>Total</th>@if($pakaiNilai)<th>Nilai<br>Pembelian</th><th>Nilai<br>Penjualan</th><th>Persen<br>Beli&amp;Jual</th>@endif<th>Rata-rata<br>per bulan</th><th>% Rata-<br>rata</th>
     </tr>
 </thead>
 <tbody>
