@@ -96,6 +96,9 @@
                 <th class="px-2 py-2 text-right">Harga Jual<br>(Satuan)</th>
                 @foreach($kolBulan as $m) <th class="px-2 py-2 text-right">{{ $dari === $sampai ? $namaBulan[$m] : $bln[$m - 1] }}</th> @endforeach
                 <th class="px-2 py-2 text-right bg-gray-100">Total {{ $labelTotal }}</th>
+                <th class="px-2 py-2 text-right bg-gray-100">Nilai Pembelian<br><span class="font-normal">(Total &times; Harga Beli)</span></th>
+                <th class="px-2 py-2 text-right bg-gray-100">Nilai Penjualan<br><span class="font-normal">(Total &times; Harga Jual)</span></th>
+                <th class="px-2 py-2 text-right bg-gray-100">Margin %<br><span class="font-normal">(Jual vs Beli)</span></th>
                 <th class="px-2 py-2 text-right bg-gray-100">Rata-rata<br>per bulan</th>
                 <th class="px-2 py-2 text-right bg-gray-100">% Rata-rata</th>
             </tr>
@@ -114,11 +117,14 @@
                     <td class="px-2 py-1.5 text-right whitespace-nowrap {{ ($b['bulan'][$m] ?? 0) ? '' : 'text-gray-300' }}">{{ $fmt($b['bulan'][$m] ?? 0) }}</td>
                 @endforeach
                 <td class="px-2 py-1.5 text-right whitespace-nowrap font-semibold bg-gray-50">{{ $fmt($b['total']) }}</td>
+                <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{{ $b['nilai_beli'] !== null && $b['total'] ? 'Rp ' . number_format($b['nilai_beli'], 0, ',', '.') : '-' }}</td>
+                <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{{ $b['nilai_jual'] !== null && $b['total'] ? 'Rp ' . number_format($b['nilai_jual'], 0, ',', '.') : '-' }}</td>
+                <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{{ $b['margin'] !== null ? number_format($b['margin'], 2, ',', '.') . '%' : '-' }}</td>
                 <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{{ $fmtRata($b['rata']) }}</td>
                 <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{{ $fmtPct($b['persen']) }}</td>
             </tr>
         @empty
-            <tr><td colspan="{{ 10 + count($kolBulan) }}" class="px-3 py-8 text-center text-gray-400">Belum ada penerimaan untuk {{ $penuh ? 'tahun' : strtolower($namaRentang) }} {{ $tahun }}.</td></tr>
+            <tr><td colspan="{{ 13 + count($kolBulan) }}" class="px-3 py-8 text-center text-gray-400">Belum ada penerimaan untuk {{ $penuh ? 'tahun' : strtolower($namaRentang) }} {{ $tahun }}.</td></tr>
         @endforelse
         </tbody>
         @if(count($baris))
@@ -127,6 +133,9 @@
                 <td colspan="7" class="px-2 py-2 text-right">Total</td>
                 @foreach($kolBulan as $m) <td class="px-2 py-2 text-right whitespace-nowrap">{{ $fmt($totalBulan[$m]) }}</td> @endforeach
                 <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $fmt(array_sum($totalBulan)) }}</td>
+                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $totalNilaiBeli ? 'Rp ' . number_format($totalNilaiBeli, 0, ',', '.') : '-' }}</td>
+                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $totalNilaiJual ? 'Rp ' . number_format($totalNilaiJual, 0, ',', '.') : '-' }}</td>
+                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $totalMargin !== null ? number_format($totalMargin, 2, ',', '.') . '%' : '-' }}</td>
                 <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ $fmtRata($jumlahRata) }}</td>
                 <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{{ count($baris) ? '100%' : '-' }}</td>
             </tr>

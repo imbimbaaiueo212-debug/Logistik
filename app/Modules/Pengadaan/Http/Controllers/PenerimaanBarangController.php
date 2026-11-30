@@ -234,7 +234,7 @@ class PenerimaanBarangController extends Controller
         foreach ($kol as $m) {
             $kepala[] = $namaBln[$m];
         }
-        array_push($kepala, 'Total ' . $labelTotal, 'Rata-rata per bulan', '% Rata-rata');
+        array_push($kepala, 'Total ' . $labelTotal, 'Nilai Pembelian (Total x Harga Beli)', 'Nilai Penjualan (Total x Harga Jual)', 'Margin % (Penjualan vs Pembelian)', 'Rata-rata per bulan', '% Rata-rata');
 
         $r0 = 4;
         foreach ($kepala as $i => $t) {
@@ -255,7 +255,7 @@ class PenerimaanBarangController extends Controller
             foreach ($kol as $m) {
                 $v[] = $b['bulan'][$m] ?? 0;
             }
-            array_push($v, $b['total'], round($b['rata'], 1), round($b['persen'], 2) / 100);
+            array_push($v, $b['total'], $b['nilai_beli'], $b['nilai_jual'], $b['margin'] !== null ? round($b['margin'], 2) / 100 : null, round($b['rata'], 1), round($b['persen'], 2) / 100);
             foreach ($v as $c => $nilai) {
                 $ws->setCellValue([$c + 1, $r], $nilai);
             }
@@ -267,8 +267,11 @@ class PenerimaanBarangController extends Controller
             $ws->setCellValue([8 + $c, $r], $d['totalBulan'][$m]);
         }
         $ws->setCellValue([8 + count($kol), $r], array_sum($d['totalBulan']));
-        $ws->setCellValue([9 + count($kol), $r], round($d['jumlahRata'], 1));
-        $ws->setCellValue([10 + count($kol), $r], count($d['baris']) ? 1 : 0);
+        $ws->setCellValue([9 + count($kol), $r], $d['totalNilaiBeli']);
+        $ws->setCellValue([10 + count($kol), $r], $d['totalNilaiJual']);
+        $ws->setCellValue([11 + count($kol), $r], $d['totalMargin'] !== null ? round($d['totalMargin'], 2) / 100 : null);
+        $ws->setCellValue([12 + count($kol), $r], round($d['jumlahRata'], 1));
+        $ws->setCellValue([13 + count($kol), $r], count($d['baris']) ? 1 : 0);
         $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFont()->setBold(true);
         $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFill()->setFillType('solid')->getStartColor()->setRGB('E5E7EB');
 
@@ -276,12 +279,13 @@ class PenerimaanBarangController extends Controller
         $ws->getStyle($huruf($awalAngka) . ($r0 + 1) . ':' . $huruf($nKol - 1) . $r)->getNumberFormat()->setFormatCode('#,##0');
         $ws->getStyle($huruf($nKol - 1) . ($r0 + 1) . ':' . $huruf($nKol - 1) . $r)->getNumberFormat()->setFormatCode('#,##0.0');
         $ws->getStyle($huruf($nKol) . ($r0 + 1) . ':' . $huruf($nKol) . $r)->getNumberFormat()->setFormatCode('0.00%');
+        $ws->getStyle($huruf($nKol - 2) . ($r0 + 1) . ':' . $huruf($nKol - 2) . $r)->getNumberFormat()->setFormatCode('0.00%');
         $ws->getStyle('A' . $r0 . ':' . $huruf($nKol) . $r)->getBorders()->getAllBorders()->setBorderStyle('thin')->getColor()->setRGB('C8C8C8');
         foreach ([1 => 6, 2 => 22, 3 => 26, 4 => 12, 5 => 44, 6 => 13, 7 => 13] as $c => $w) {
             $ws->getColumnDimensionByColumn($c)->setWidth($w);
         }
         for ($c = 8; $c <= $nKol; $c++) {
-            $ws->getColumnDimensionByColumn($c)->setWidth($c >= $nKol - 2 ? 16 : 11);
+            $ws->getColumnDimensionByColumn($c)->setWidth($c >= $nKol - 5 ? 17 : 11);
         }
         $ws->freezePane('F' . ($r0 + 1));
 
@@ -421,14 +425,23 @@ class PenerimaanBarangController extends Controller
         $jumlahBulan = $sampai - $dari + 1;
         $totalBulan = array_fill(1, 12, 0);
         $jumlahRata = 0.0;
+        $totalNilaiBeli = 0.0;
+        $totalNilaiJual = 0.0;
         $sudahHitung = [];
         $labelKembar = 0;
         foreach ($baris as &$b) {
             $b['total'] = array_sum($b['bulan']);
             $b['rata']  = $b['total'] / $jumlahBulan;
+            // Nilai penerimaan = total diterima x harga Master (beli = pembelian, jual = per satuan)
+            $b['nilai_beli'] = $b['beli'] !== null ? $b['total'] * $b['beli'] : null;
+            $b['nilai_jual'] = $b['jual'] !== null ? $b['total'] * $b['jual'] : null;
+            // Margin % = (penjualan - pembelian) / pembelian
+            $b['margin'] = ($b['nilai_beli'] && $b['nilai_jual'] !== null) ? ($b['nilai_jual'] - $b['nilai_beli']) / $b['nilai_beli'] * 100 : null;
             if ($b['label'] === '' || ! isset($sudahHitung[$b['label']])) {
                 $sudahHitung[$b['label']] = true;
                 $jumlahRata += $b['rata'];
+                $totalNilaiBeli += $b['nilai_beli'] ?? 0;
+                $totalNilaiJual += $b['nilai_jual'] ?? 0;
                 foreach ($b['bulan'] as $m => $v) {
                     $totalBulan[$m] += $v;
                 }
@@ -462,6 +475,9 @@ class PenerimaanBarangController extends Controller
             'sampai'     => $sampai,
             'jumlahBulan' => $jumlahBulan,
             'jumlahRata' => $jumlahRata,
+            'totalNilaiBeli' => $totalNilaiBeli,
+            'totalNilaiJual' => $totalNilaiJual,
+            'totalMargin' => $totalNilaiBeli > 0 ? ($totalNilaiJual - $totalNilaiBeli) / $totalNilaiBeli * 100 : null,
             'supplierList' => $supplierList,
             'kategoriList' => $kategoriList,
             'jenisList'  => $jenisList,
