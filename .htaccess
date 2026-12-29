@@ -1,4 +1,14 @@
 <IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule (^|/)\.(?!well-known) - [F,L]
+RewriteRule ^storage/(logs|framework|app)(/|$) - [F,L]
+RewriteRule ^(app|bootstrap|config|database|resources|routes|tests)/ - [F,L]
+RewriteRule ^vendor/.*\.(php|json|lock|md)$ - [F,L]
+RewriteRule ^(composer\.(json|lock)|artisan|phpunit\.xml)$ - [F,L]
+RewriteRule \.(sql|log|bak)$ - [F,L]
+</IfModule>
+
+<IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes
     </IfModule>
