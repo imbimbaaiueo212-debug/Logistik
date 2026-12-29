@@ -99,7 +99,7 @@
         <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mt-3">
             <div>
                 <label class="block text-xs font-medium text-gray-600 mb-1">Nomor surat</label>
-                <input type="text" name="nomor_surat" value="{{ old('nomor_surat') }}" class="{{ $inp }} w-full" placeholder="terbaca otomatis dari surat (periksa hasilnya)">
+                <input type="text" name="nomor_surat" value="{{ old('nomor_surat') }}" class="{{ $inp }} w-full" placeholder="terbaca dari surat; kosong = otomatis (mis. 002/BEJ/HB/XII/2026)">
                 <p id="ocrStatus" class="text-[11px] mt-1 text-gray-400">Pilih file surat: supplier, judul (Perihal), nomor, tanggal, dan tanggal berlaku dibaca otomatis.</p>
             </div>
             <div>

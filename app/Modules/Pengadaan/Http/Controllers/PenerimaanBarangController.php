@@ -10,6 +10,7 @@ use App\Modules\Pengadaan\Services\PenerimaanImporter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /** Penerimaan barang (import Excel MBA + Majalah) dan rekap saldo per bulan. */
 class PenerimaanBarangController extends Controller
@@ -29,15 +30,26 @@ class PenerimaanBarangController extends Controller
         return $tahun;
     }
 
-    /** Daftar penerimaan + form import. */
-    public function index(Request $request)
+    /** Menu Penerimaan: langsung menampilkan semua data (alamat lama /tahun tetap dipakai sidebar). */
+    public function wadah(Request $request)
     {
-        $this->izin();
+        return $this->index($request);
+    }
 
-        $q = PenerimaanBarang::query()->with('logTerakhir.user')->withCount('logs')->orderByDesc('tanggal')->orderByDesc('id');
+    /** Query penerimaan sesuai filter (dipakai halaman daftar dan tombol Rekap). */
+    private function queryFilter(Request $request)
+    {
+        $q = PenerimaanBarang::query()->orderByDesc('tanggal')->orderByDesc('id');
         if (in_array($request->get('sumber'), ['mba', 'majalah'], true)) {
             $q->where('sumber', $request->get('sumber'));
         }
+        if ($request->filled('dari_tgl') && strtotime((string) $request->get('dari_tgl')) !== false) {
+            $q->whereDate('tanggal', '>=', $request->get('dari_tgl'));
+        }
+        if ($request->filled('sampai_tgl') && strtotime((string) $request->get('sampai_tgl')) !== false) {
+            $q->whereDate('tanggal', '<=', $request->get('sampai_tgl'));
+        }
+        // kompatibel dengan alamat lama (tahun / bulan)
         if ($request->filled('tahun')) {
             $q->whereYear('tanggal', (int) $request->get('tahun'));
         }
@@ -46,6 +58,9 @@ class PenerimaanBarangController extends Controller
         }
         if ($request->filled('supplier')) {
             $q->where('supplier', $request->get('supplier'));
+        }
+        if (in_array($request->get('po'), ['sudah', 'belum'], true) && Schema::hasColumn('penerimaan_barang', 'purchase_order_item_id')) {
+            $request->get('po') === 'sudah' ? $q->whereNotNull('purchase_order_item_id') : $q->whereNull('purchase_order_item_id');
         }
         if ($request->filled('label')) {
             $q->where('label', 'like', '%' . trim($request->get('label')) . '%');
@@ -61,18 +76,141 @@ class PenerimaanBarangController extends Controller
             $q->where(fn ($w) => $w->where('label', 'like', $c)->orWhere('nama_barang', 'like', $c)->orWhere('no_faktur', 'like', $c)->orWhere('keterangan', 'like', $c));
         }
 
-        $rows = $q->paginate(50)->withQueryString();
+        return $q;
+    }
+
+    /** Semua penerimaan + form import + filter tanggal. Tombol Rekap menyimpan hasil filter ke Daftar Rekap. */
+    public function index(Request $request)
+    {
+        $this->izin();
+
+        $q = $this->queryFilter($request)->with('logTerakhir.user')->withCount('logs');
+
+        $perPage = (int) $request->get('per_page', 50);
+        $perPage = in_array($perPage, [50, 100, 200, 300, 500, 1000], true) ? $perPage : 50;
+        $rows = $q->paginate($perPage)->withQueryString();
 
         // Nama produk dari Master bila di Excel kosong
-        $nama = Product::whereIn('label', $rows->pluck('label')->unique())->pluck('name', 'label');
+        $nama = Product::whereIn('label', $rows->pluck('label')->unique())->pluck('name', 'label')
+            ->mapWithKeys(fn ($v, $k) => [strtoupper(trim((string) $k)) => $v]);
+
+        // PO tempat tiap penerimaan ditautkan (bila kolom tautan sudah ada)
+        $poMap = [];
+        if (Schema::hasColumn('penerimaan_barang', 'purchase_order_item_id')) {
+            $itemIds = $rows->pluck('purchase_order_item_id')->filter()->unique()->values();
+            if ($itemIds->isNotEmpty()) {
+                foreach (DB::table('purchase_order_items')->whereIn('id', $itemIds)->get(['id', 'purchase_order_id']) as $it) {
+                    $poMap[$it->id] = $it->purchase_order_id;
+                }
+            }
+        }
+
+        // Status tiap PO yang tampil di halaman ini (Belum selesai / Sebagian / Selesai ...)
+        $poStatus = [];
+        if ($poMap) {
+            $selisih = app(\App\Modules\Pengadaan\Services\PoSelisih::class);
+            foreach (\App\Modules\Pengadaan\Models\PurchaseOrder::whereIn('id', array_unique(array_values($poMap)))->get() as $po) {
+                $poStatus[$po->id] = $selisih->statusPo($po);
+            }
+        }
 
         return view('pengadaan::penerimaan.index', [
+            'poStatus'  => $poStatus,
+            'poMap'     => $poMap,
             'rows'      => $rows,
             'namaMaster' => $nama,
             'tahunList' => $this->daftarTahun(),
             'supplierList' => PenerimaanBarang::query()->whereNotNull('supplier')->where('supplier', '!=', '')->distinct()->orderBy('supplier')->pluck('supplier'),
             'total'     => PenerimaanBarang::count(),
+            'tahunWadah' => $request->filled('tahun') ? (int) $request->get('tahun') : null,
+            'jumlahHasil' => $rows->total(),
+            'tabelArsip' => Schema::hasTable('penerimaan_barang_arsip'),
         ]);
+    }
+
+    /** Tombol "Rekap": simpan hasil filter yang sedang tampil (isi dibekukan) ke Daftar Rekap. */
+    public function simpanRekap(Request $request)
+    {
+        $this->izin();
+        if (! Schema::hasTable('penerimaan_barang_arsip')) {
+            return back()->with('error', 'Tabel rekap belum ada. Jalankan: php artisan migrate');
+        }
+        @set_time_limit(180);
+
+        $data = $this->queryFilter($request)->get();
+        if ($data->isEmpty()) {
+            return back()->with('error', 'Tidak ada data penerimaan pada filter ini, rekap tidak dibuat.');
+        }
+        $namaMaster = Product::whereIn('label', $data->pluck('label')->unique())->pluck('name', 'label')
+            ->mapWithKeys(fn ($v, $k) => [strtoupper(trim((string) $k)) => $v]);
+
+        $baris = $data->map(fn ($r) => [
+            'tanggal'     => $r->tanggal->format('Y-m-d'),
+            'no_faktur'   => $r->no_faktur,
+            'sumber'      => $r->sumber,
+            'supplier'    => $r->supplier,
+            'label'       => $r->label,
+            'nama_barang' => $r->nama_barang ?: ($namaMaster[strtoupper(trim((string) $r->label))] ?? null),
+            'jumlah'      => (int) $r->jumlah,
+            'keterangan'  => $r->keterangan,
+            'batal'       => (bool) $r->batal,
+        ])->values()->all();
+
+        $awal = $request->filled('dari_tgl') ? $request->get('dari_tgl') : $data->min('tanggal')->format('Y-m-d');
+        $akhir = $request->filled('sampai_tgl') ? $request->get('sampai_tgl') : $data->max('tanggal')->format('Y-m-d');
+        $nama = trim((string) $request->input('nama_rekap', ''));
+        if ($nama === '') {
+            $nama = 'REKAP PENERIMAAN BARANG ' . date('d/m/Y', strtotime($awal)) . ' - ' . date('d/m/Y', strtotime($akhir));
+        }
+
+        $id = DB::table('penerimaan_barang_arsip')->insertGetId([
+            'nama'         => mb_substr($nama, 0, 190),
+            'tahun'        => (int) date('Y', strtotime($awal)),
+            'dari_tgl'     => $awal,
+            'sampai_tgl'   => $akhir,
+            'baris_mba'    => $data->where('sumber', 'mba')->count(),
+            'baris_majalah' => $data->where('sumber', 'majalah')->count(),
+            'total_jumlah' => (int) $data->where('batal', false)->sum('jumlah'),
+            'filter'       => json_encode($request->except(['_token', 'nama_rekap', 'page']), JSON_UNESCAPED_UNICODE),
+            'data'         => json_encode($baris, JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR),
+            'dibuat_oleh'  => Auth::id(),
+            'created_at'   => now(),
+            'updated_at'   => now(),
+        ]);
+
+        return redirect()->route('penerimaan-barang.arsip', $id)->with('success', 'Rekap tersimpan. Isinya dibekukan dan tidak berubah walau data penerimaan diedit atau diimport lagi.');
+    }
+
+    /** Daftar Rekap Penerimaan Barang (rekap yang sudah dibuat). */
+    public function daftarRekap(Request $request)
+    {
+        $this->izin();
+
+        $ada = Schema::hasTable('penerimaan_barang_arsip');
+        $daftar = $ada
+            ? DB::table('penerimaan_barang_arsip')
+                ->select('id', 'nama', 'tahun', 'dari_tgl', 'sampai_tgl', 'baris_mba', 'baris_majalah', 'total_jumlah', 'created_at')
+                ->orderByDesc('id')->get()
+            : collect();
+
+        return view('pengadaan::penerimaan.daftar', ['daftar' => $daftar, 'tabelAda' => $ada, 'total' => PenerimaanBarang::count()]);
+    }
+
+    public function arsip(int $id)
+    {
+        $this->izin();
+        $row = DB::table('penerimaan_barang_arsip')->where('id', $id)->first();
+        abort_if(! $row, 404);
+
+        return view('pengadaan::penerimaan.arsip', ['arsip' => $row, 'baris' => json_decode((string) $row->data, true) ?: []]);
+    }
+
+    public function arsipHapus(int $id)
+    {
+        $this->izin();
+        DB::table('penerimaan_barang_arsip')->where('id', $id)->delete();
+
+        return redirect()->route('penerimaan-barang.daftar')->with('success', 'Rekap dihapus.');
     }
 
     /** Import file Excel (hanya sheet Penerimaan MBA dan Penerimaan Majalah). */
@@ -81,7 +219,8 @@ class PenerimaanBarangController extends Controller
         $this->izin();
 
         $request->validate([
-            'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:20480'],
+            'file'  => ['required', 'file', 'mimes:xlsx,xls', 'max:20480'],
+            'tahun' => ['nullable', 'integer', 'between:2000,2100'],
         ], [
             'file.required' => 'Pilih file Excel dulu.',
             'file.mimes'    => 'File harus berformat Excel (xlsx atau xls).',
@@ -91,12 +230,13 @@ class PenerimaanBarangController extends Controller
         @set_time_limit(180);
 
         try {
-            $hasil = $importer->import($request->file('file')->getRealPath(), Auth::id());
+            $tahun = $request->filled('tahun') ? (int) $request->get('tahun') : null;
+            $hasil = $importer->import($request->file('file')->getRealPath(), Auth::id(), $tahun);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
 
-        $pesan = 'Import selesai: <b>' . $hasil['total_baru'] . '</b> baris baru tersimpan.';
+        $pesan = 'Import' . ($tahun ? ' wadah tahun ' . $tahun : '') . ' selesai: <b>' . $hasil['total_baru'] . '</b> baris baru tersimpan.';
         foreach ($hasil['sheet'] as $nama => $h) {
             $pesan .= '<br>&bull; ' . e($nama) . ': ' . $h['baru'] . ' baru';
             if ($h['dobel']) {
@@ -105,9 +245,75 @@ class PenerimaanBarangController extends Controller
             if ($h['kosong']) {
                 $pesan .= ', ' . $h['kosong'] . ' baris tidak lengkap (dilewati)';
             }
+            if (! empty($h['luar'])) {
+                $pesan .= ', ' . $h['luar'] . ' baris bukan tahun ' . $tahun . ' (tidak disimpan)';
+            }
         }
 
-        return redirect()->route('penerimaan-barang.index')->with('success', $pesan);
+        // Rincian baris yang dilewati karena tidak lengkap (nomor baris sesuai nomor baris di Excel)
+        $rinci = '';
+        foreach ($hasil['sheet'] as $nama => $h) {
+            foreach (array_slice($h['lewati'] ?? [], 0, 30) as $x) {
+                $rinci .= '<br>&bull; Sheet <b>' . e($nama) . '</b>, baris Excel <b>' . $x['baris'] . '</b>: kurang <b>' . e($x['kurang']) . '</b> &mdash; ' . e($x['isi']);
+            }
+        }
+        if ($rinci !== '') {
+            $pesan .= '<br><br><b>Baris yang dilewati (tidak lengkap):</b>' . $rinci;
+        }
+
+        return redirect()->route('penerimaan-barang.tahun')->with('success', $pesan);
+    }
+
+    /** Form tambah penerimaan manual (tanpa import Excel). */
+    public function tambah()
+    {
+        $this->izin();
+
+        return view('pengadaan::penerimaan.tambah', [
+            'produk' => Product::whereNotNull('label')->where('label', '!=', '')->orderBy('label')->get(['label', 'name']),
+        ]);
+    }
+
+    /** Simpan penerimaan manual. */
+    public function store(Request $request)
+    {
+        $this->izin();
+
+        $data = $request->validate([
+            'sumber'      => ['required', 'in:mba,majalah'],
+            'tanggal'     => ['required', 'date'],
+            'no_faktur'   => ['nullable', 'string', 'max:80'],
+            'supplier'    => ['nullable', 'string', 'max:150'],
+            'label'       => ['required', 'string', 'max:80'],
+            'nama_barang' => ['nullable', 'string', 'max:255'],
+            'jumlah'      => ['required', 'integer'],
+            'keterangan'  => ['nullable', 'string', 'max:2000'],
+            'no_surat_jalan' => ['nullable', 'string', 'max:80'],
+        ], [
+            'jumlah.integer' => 'Jumlah harus angka bulat.',
+        ]);
+
+        $v = fn ($x) => ($x === null || trim((string) $x) === '') ? null : trim((string) $x);
+        $label = trim($data['label']);
+        $nama  = $v($data['nama_barang'] ?? null) ?? Product::where('label', $label)->value('name');
+        $ket   = $v($data['keterangan'] ?? null);
+
+        $pb = new PenerimaanBarang();
+        $pb->forceFill([
+            'sumber'      => $data['sumber'],
+            'no_faktur'   => $v($data['no_faktur'] ?? null),
+            'tanggal'     => $data['tanggal'],
+            'supplier'    => $v($data['supplier'] ?? null) ?? ($data['sumber'] === 'mba' ? 'Mitra biMBA Abadi' : 'BEJ Printing'),
+            'label'       => $label,
+            'nama_barang' => $nama,
+            'jumlah'      => (int) $data['jumlah'],
+            'keterangan'  => $ket,
+            'batal'       => $ket !== null && stripos($ket, 'cancel') === 0,
+            'kunci'       => md5('manual#' . microtime(true) . '#' . random_int(1000, 9999)),
+            'created_by'  => Auth::id(),
+        ] + (Schema::hasColumn('penerimaan_barang', 'no_surat_jalan') ? ['no_surat_jalan' => $v($data['no_surat_jalan'] ?? null)] : []))->save();
+
+        return redirect()->route('penerimaan-barang.tahun')->with('success', 'Penerimaan ' . $label . ' (' . number_format((int) $data['jumlah'], 0, ',', '.') . ') berhasil ditambahkan.');
     }
 
     /** Form edit satu baris penerimaan + riwayat perubahannya. */
@@ -201,10 +407,45 @@ class PenerimaanBarangController extends Controller
     {
         $this->izin();
 
-        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pengadaan::penerimaan.pdf_rekap', $this->olahRekap($request))
-            ->setPaper('a4', 'landscape')
-            ->setOptions(['enable_php' => true, 'isPhpEnabled' => true])
-            ->stream('Rekap-Saldo-Penerimaan.pdf');
+        // PDF Majalah terpisah: bulan ke bawah (baris), edisi ke kanan (kolom)
+        $majalah = $request->routeIs('penerimaan-barang.rekap.pdf-majalah');
+        if ($majalah) {
+            $request->merge(['kelompok' => 'majalah']);
+        }
+
+        // PDF ribuan baris butuh memori dan waktu lebih (hosting bersama sering membatasi)
+        @ini_set('memory_limit', '768M');
+        @set_time_limit(240);
+
+        // Error fatal (memori/waktu habis) tidak bisa ditangkap try/catch: tampilkan pesannya lewat shutdown
+        register_shutdown_function(function () {
+            $e = error_get_last();
+            if ($e && in_array($e['type'], [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+                if (! headers_sent()) {
+                    http_response_code(500);
+                    header('Content-Type: text/plain; charset=UTF-8');
+                }
+                echo 'PDF gagal dibuat (server): ' . $e['message'];
+            }
+        });
+
+        try {
+            $data = $this->olahRekap($request);
+            // PDF memuat semua produk hasil filter dari Master Product (termasuk yang belum ada penerimaannya, tampil "-").
+            // Untuk hanya yang ada penerimaan, centang "Sembunyikan produk yang tidak ada penerimaan".
+            $data['pdfTanpaKosong'] = false;
+
+            return \Barryvdh\DomPDF\Facade\Pdf::loadView($majalah ? 'pengadaan::penerimaan.pdf_rekap_majalah' : 'pengadaan::penerimaan.pdf_rekap', $data)
+                ->setPaper('a4', 'landscape')
+                ->setOptions(['enable_php' => true, 'isPhpEnabled' => true, 'isRemoteEnabled' => false, 'isFontSubsettingEnabled' => true, 'dpi' => 72])
+                ->stream($majalah ? 'Rekap-Saldo-Majalah.pdf' : 'Rekap-Saldo-Penerimaan.pdf');
+        } catch (\Throwable $e) {
+            report($e);
+
+            // Tampilkan penyebabnya (halaman ini hanya untuk pengguna yang berizin) supaya mudah diperbaiki
+            return response('PDF gagal dibuat: ' . $e->getMessage() . ' [' . basename($e->getFile()) . ':' . $e->getLine() . ']', 500)
+                ->header('Content-Type', 'text/plain; charset=UTF-8');
+        }
     }
 
     /** Unduh rekap sebagai Excel (.xlsx). */
@@ -230,20 +471,43 @@ class PenerimaanBarangController extends Controller
         $ws->getStyle('A1')->getFont()->setBold(true)->setSize(12)->getColor()->setRGB('E85D2A');
         $ws->getStyle('A2')->getFont()->setBold(true)->setSize(14);
 
-        $kepala = ['No', 'Kategori', 'Jenis', 'Label', 'Nama Produk', 'Harga Beli', 'Harga Jual (Satuan)'];
+        // Kolom ringkasan mengikuti pilihan "Rp per bulan": Pembelian saja / Penjualan saja / keduanya
+        $tBeli = true;
+        $tJual = false;
+        $tPersen = false;
+
+        $kepala = ['No', 'Kategori', 'Jenis', 'Label', 'Nama Produk', 'Harga Beli'];
         foreach ($kol as $m) {
-            $kepala[] = $namaBln[$m];
+            $kepala[] = $namaBln[$m] . ' (qty)';
         }
-        array_push($kepala, 'Total ' . $labelTotal, 'Nilai Pembelian (Total x Harga Beli)', 'Nilai Penjualan (Total x Harga Jual)', 'Presentasi HRG Beli & Jual', 'Rata-rata per bulan', '% Rata-rata');
+        $kepala[] = 'Total Qty';
+        if ($tBeli) {
+            $kepala[] = 'Total Rupiah';
+        }
+        if ($tJual) {
+            $kepala[] = 'Nilai Penjualan (Total x Harga Jual)';
+        }
+        if ($tPersen) {
+            $kepala[] = 'Presentasi HRG Beli & Jual';
+        }
+        array_push($kepala, 'Rata-rata (qty)', 'Rata-rata (Rp)');
 
         $r0 = 4;
         foreach ($kepala as $i => $t) {
             $ws->setCellValue([$i + 1, $r0], $t);
         }
         $nUtama = count($kepala);
+        // posisi kolom ringkasan
+        $cTotal = 7 + count($kol);
+        $cur = $cTotal;
+        $cBeli = $tBeli ? ++$cur : null;
+        $cJual = $tJual ? ++$cur : null;
+        $cPersen = $tPersen ? ++$cur : null;
+        $cRata = ++$cur;
+        $cRp = ++$cur;
         // Blok Rp per bulan (di kanan, setelah kolom utama)
         $tipeRp = match ($d['nilaiBulan']) { 'beli' => ['beli'], 'jual' => ['jual'], 'keduanya' => ['beli', 'jual'], default => [] };
-        if ($tipeRp) {
+        if ($d['nilaiBulan'] === 'keduanya') {
             $tipeRp[] = 'persen'; // blok persentase jual vs beli per bulan
         }
         foreach ($tipeRp as $t) {
@@ -267,11 +531,21 @@ class PenerimaanBarangController extends Controller
         $r = $r0;
         foreach ($d['baris'] as $i => $b) {
             $r++;
-            $v = [$i + 1, $b['kategori'], $b['jenis'], $b['label'], $b['nama'], $b['beli'], $b['jual']];
+            $v = [$i + 1, $b['kategori'], $b['jenis'], $b['label'], $b['nama'], $b['beli']];
             foreach ($kol as $m) {
                 $v[] = $b['bulan'][$m] ?? 0;
             }
-            array_push($v, $b['total'], $b['nilai_beli'], $b['nilai_jual'], $b['margin'] !== null ? round($b['margin'], 2) / 100 : null, round($b['rata'], 1), round($b['persen'], 2) / 100);
+            $v[] = $b['total'];
+            if ($tBeli) {
+                $v[] = $b['nilai_beli'];
+            }
+            if ($tJual) {
+                $v[] = $b['nilai_jual'];
+            }
+            if ($tPersen) {
+                $v[] = $b['margin'] !== null ? round($b['margin'], 2) / 100 : null;
+            }
+            array_push($v, round($b['rata'], 1), $b['rp_rata'] !== null ? round($b['rp_rata']) : null);
             foreach ($tipeRp as $t) {
                 foreach ($kol as $m) {
                     $v[] = $t === 'persen'
@@ -285,16 +559,22 @@ class PenerimaanBarangController extends Controller
         }
         // baris total
         $r++;
-        $ws->setCellValue([7, $r], 'Total');
+        $ws->setCellValue([6, $r], 'Total');
         foreach ($kol as $c => $m) {
-            $ws->setCellValue([8 + $c, $r], $d['totalBulan'][$m]);
+            $ws->setCellValue([7 + $c, $r], $d['totalBulan'][$m]);
         }
-        $ws->setCellValue([8 + count($kol), $r], array_sum($d['totalBulan']));
-        $ws->setCellValue([9 + count($kol), $r], $d['totalNilaiBeli']);
-        $ws->setCellValue([10 + count($kol), $r], $d['totalNilaiJual']);
-        $ws->setCellValue([11 + count($kol), $r], $d['totalMargin'] !== null ? round($d['totalMargin'], 2) / 100 : null);
-        $ws->setCellValue([12 + count($kol), $r], round($d['jumlahRata'], 1));
-        $ws->setCellValue([13 + count($kol), $r], count($d['baris']) ? 1 : 0);
+        $ws->setCellValue([$cTotal, $r], array_sum($d['totalBulan']));
+        if ($tBeli) {
+            $ws->setCellValue([$cBeli, $r], $d['totalNilaiBeli']);
+        }
+        if ($tJual) {
+            $ws->setCellValue([$cJual, $r], $d['totalNilaiJual']);
+        }
+        if ($tPersen) {
+            $ws->setCellValue([$cPersen, $r], $d['totalMargin'] !== null ? round($d['totalMargin'], 2) / 100 : null);
+        }
+        $ws->setCellValue([$cRata, $r], round($d['jumlahRata'], 1));
+        $ws->setCellValue([$cRp, $r], round($d['totalRpRata']));
         $kk = $nUtama;
         foreach ($tipeRp as $t) {
             foreach ($kol as $m) {
@@ -313,15 +593,17 @@ class PenerimaanBarangController extends Controller
             $awalPersen = $nUtama + (count($tipeRp) - 1) * count($kol) + 1;
             $ws->getStyle($huruf($awalPersen) . ($r0 + 1) . ':' . $huruf($nKol) . $r)->getNumberFormat()->setFormatCode('0.00%');
         }
-        $ws->getStyle($huruf($nUtama - 1) . ($r0 + 1) . ':' . $huruf($nUtama - 1) . $r)->getNumberFormat()->setFormatCode('#,##0.0');
-        $ws->getStyle($huruf($nUtama) . ($r0 + 1) . ':' . $huruf($nUtama) . $r)->getNumberFormat()->setFormatCode('0.00%');
-        $ws->getStyle($huruf($nUtama - 2) . ($r0 + 1) . ':' . $huruf($nUtama - 2) . $r)->getNumberFormat()->setFormatCode('0.00%');
+        $ws->getStyle($huruf($cRata) . ($r0 + 1) . ':' . $huruf($cRata) . $r)->getNumberFormat()->setFormatCode('#,##0.0');
+        $ws->getStyle($huruf($cRp) . ($r0 + 1) . ':' . $huruf($cRp) . $r)->getNumberFormat()->setFormatCode('#,##0');
+        if ($tPersen) {
+            $ws->getStyle($huruf($cPersen) . ($r0 + 1) . ':' . $huruf($cPersen) . $r)->getNumberFormat()->setFormatCode('0.00%');
+        }
         $ws->getStyle('A' . $r0 . ':' . $huruf($nKol) . $r)->getBorders()->getAllBorders()->setBorderStyle('thin')->getColor()->setRGB('C8C8C8');
-        foreach ([1 => 6, 2 => 22, 3 => 26, 4 => 12, 5 => 44, 6 => 13, 7 => 13] as $c => $w) {
+        foreach ([1 => 6, 2 => 22, 3 => 26, 4 => 12, 5 => 44, 6 => 13] as $c => $w) {
             $ws->getColumnDimensionByColumn($c)->setWidth($w);
         }
-        for ($c = 8; $c <= $nKol; $c++) {
-            $ws->getColumnDimensionByColumn($c)->setWidth($c > $nUtama ? 16 : ($c >= $nUtama - 5 ? 17 : 11));
+        for ($c = 7; $c <= $nKol; $c++) {
+            $ws->getColumnDimensionByColumn($c)->setWidth($c > $nUtama ? 16 : ($c >= $cTotal ? 17 : 11));
         }
         $ws->freezePane('F' . ($r0 + 1));
 
@@ -341,6 +623,8 @@ class PenerimaanBarangController extends Controller
         $supplier = trim((string) $request->get('supplier')) ?: null;
         $kategori = trim((string) $request->get('kategori')) ?: null;
         $jenis    = trim((string) $request->get('jenis')) ?: null;
+        // Pilihan cepat kelompok produk: modul / seragam (dicocokkan dari kata di Kategori atau Jenis Master Product)
+        $kelompok = in_array($request->get('kelompok'), ['modul', 'seragam', 'majalah'], true) ? $request->get('kelompok') : null;
         $labelCari = strtolower(trim((string) $request->get('label')));
 
         // Rentang bulan: dari - sampai (kosong = Januari / Desember); kalau terbalik ditukar
@@ -370,7 +654,7 @@ class PenerimaanBarangController extends Controller
         $edisiList = [];
         foreach ($produk as $p) {
             if ($e = $edisiDari($p->name)) {
-                $edisiLabel[$p->label] = $e;
+                $edisiLabel[strtoupper(trim((string) $p->label))] = $e;
                 $edisiList[$e[0]] = $p->name;
             }
         }
@@ -380,11 +664,23 @@ class PenerimaanBarangController extends Controller
         $bulanMajalah = $request->get('bulan_majalah') === 'edisi' ? 'edisi' : 'terima';
 
         $perLabel = [];
+        // Label dicocokkan tanpa membedakan huruf besar/kecil (di Excel "EVS1", di Master "EvS1")
         $tambah = function (string $label, int $bln, int $jml) use (&$perLabel) {
+            $label = strtoupper(trim($label));
             $perLabel[$label][$bln] = ($perLabel[$label][$bln] ?? 0) + $jml;
         };
 
-        $dasar = PenerimaanBarang::query()->where('batal', false)->when($supplier, fn ($q) => $q->where('supplier', $supplier));
+        // Hanya penerimaan yang punya No Faktur yang dihitung (MBA maupun Majalah); tanpa No Faktur / "-" tidak dihitung
+        $dasar = PenerimaanBarang::query()->where('batal', false)
+            ->whereNotNull('no_faktur')->whereRaw("no_faktur REGEXP '[A-Za-z1-9]'")
+            ->when($supplier, fn ($q) => $q->where('supplier', $supplier));
+
+        // Info: penerimaan yang TIDAK dihitung karena tidak punya No Faktur (pada filter supplier/sumber yang sama)
+        $tanpaFaktur = PenerimaanBarang::query()->where('batal', false)
+            ->where(fn ($q) => $q->whereNull('no_faktur')->orWhereRaw("no_faktur NOT REGEXP '[A-Za-z1-9]'"))
+            ->when($supplier, fn ($q) => $q->where('supplier', $supplier))
+            ->when($sumber, fn ($q) => $q->where('sumber', $sumber))
+            ->selectRaw('COUNT(*) as n, COALESCE(SUM(jumlah), 0) as qty')->first();
 
         if ($sumber !== 'majalah') {
             (clone $dasar)->where('sumber', 'mba')
@@ -394,7 +690,7 @@ class PenerimaanBarangController extends Controller
         }
         if ($sumber !== 'mba') {
             foreach ((clone $dasar)->where('sumber', 'majalah')->get(['label', 'tanggal', 'jumlah']) as $r) {
-                $e = $edisiLabel[$r->label] ?? null;
+                $e = $edisiLabel[strtoupper(trim((string) $r->label))] ?? null;
                 if ($bulanMajalah === 'edisi' && $e && $e[1] && $e[2]) {
                     [$thn, $bln] = [$e[2], $e[1]];
                 } else {
@@ -427,21 +723,38 @@ class PenerimaanBarangController extends Controller
             if ($jenis && $p->jenis !== $jenis) {
                 continue;
             }
+            // Rekap hanya memuat produk REGULER dari kelompok Modul dan Seragam biMBA.
+            // English, TK, DLC / EBT / JKT, dan unit non-reguler tidak dimuat.
+            $kj = strtolower(($p->kategori ?? '') . ' ' . ($p->jenis ?? ''));
+            $jns = strtolower((string) $p->jenis);
+            // Produk khusus yang tidak ikut rekap: Recycle, biMBA SS, dan Modul Exclusive
+            $bukanReguler = preg_match('/english|\btk\b|\bdlc\b|\bebt\b|\bjkt\b|recycle|\bss\b|exclusive|eksklusif/', $kj . ' ' . strtolower((string) $p->name . ' ' . (string) $p->label))
+                || (str_contains($jns, 'unit') && ! preg_match('/reg[ua]ler/', $jns));
+            // Lembar Mewarnai A / B / C bukan modul (walau jenisnya memuat kata "modul")
+            $isMajalah = str_contains($kj, 'majalah') || preg_match('/^\s*majalah/i', (string) $p->name);
+            $isModul = ! $isMajalah && str_contains($kj, 'modul') && ! preg_match('/^\s*lembar\s+mewarnai/i', (string) $p->name);
+            // Seragam yang dimuat hanya SERAGAM ANAK (kategori "Seragam Anak" di Master Product)
+            $kat = strtolower((string) $p->kategori);
+            $isSeragam = str_contains($kat, 'seragam') && str_contains($kat, 'anak');
+            $masukKelompok = $kelompok === 'modul' ? $isModul : ($kelompok === 'seragam' ? $isSeragam : ($kelompok === 'majalah' ? $isMajalah : ($isModul || $isSeragam || $isMajalah)));
+            if (! $masukKelompok || $bukanReguler) {
+                continue;
+            }
             if ($pakaiEdisi) {
                 $no = ($edisiDari($p->name)[0] ?? null);
                 if ($no === null || ($edisiDariNo && $no < $edisiDariNo) || ($edisiSampaiNo && $no > $edisiSampaiNo)) {
                     continue;
                 }
             }
-            $bulan = ($p->label !== null && $p->label !== '') ? ($perLabel[$p->label] ?? []) : [];
+            $bulan = ($p->label !== null && $p->label !== '') ? ($perLabel[strtoupper(trim((string) $p->label))] ?? []) : [];
             if ($sembunyiKosong && ! $bulan) {
                 continue;
             }
             $baris[] = ['kode' => $p->kode ?: '-', 'kategori' => $p->kategori, 'jenis' => $p->jenis, 'label' => (string) $p->label, 'nama' => $p->name, 'beli' => $p->harga_beli !== null ? (float) $p->harga_beli : null, 'jual' => $p->harga_jual !== null ? round((float) $p->harga_jual / max(1, (int) $p->isi)) : null, 'bulan' => $bulan];
         }
-        // Label di penerimaan yang tidak ada di Master tetap ditampilkan supaya total tidak hilang
-        if (! $kategori && ! $jenis && ! $pakaiEdisi) {
-            $labelMaster = $produk->pluck('label')->filter()->flip();
+        // (Label yang tidak ada di Master Product tidak ditampilkan: rekap hanya memuat Modul & Seragam biMBA reguler.)
+        if (false) {
+            $labelMaster = $produk->pluck('label')->filter()->map(fn ($l) => strtoupper(trim((string) $l)))->flip();
             foreach ($perLabel as $label => $bulan) {
                 if (! isset($labelMaster[$label])) {
                     $baris[] = ['kode' => '-', 'kategori' => '-', 'jenis' => '-', 'label' => (string) $label, 'nama' => '(label tidak ada di Master Product)', 'beli' => null, 'jual' => null, 'bulan' => $bulan];
@@ -461,16 +774,18 @@ class PenerimaanBarangController extends Controller
         $jumlahBulan = $sampai - $dari + 1;
         $totalBulan = array_fill(1, 12, 0);
         $jumlahRata = 0.0;
+        $totalRpRata = 0.0;
         $totalNilaiBeli = 0.0;
         $totalNilaiJual = 0.0;
         $totalRpBeli = array_fill(1, 12, 0.0);
         $totalRpJual = array_fill(1, 12, 0.0);
-        $nilaiBulan = in_array($request->get('nilai_bulan'), ['beli', 'jual', 'keduanya', 'tanpa'], true) ? $request->get('nilai_bulan') : 'beli';
+        $nilaiBulan = in_array($request->get('nilai_bulan'), ['beli', 'tanpa'], true) ? $request->get('nilai_bulan') : 'beli';
         $sudahHitung = [];
         $labelKembar = 0;
         foreach ($baris as &$b) {
             $b['total'] = array_sum($b['bulan']);
             $b['rata']  = $b['total'] / $jumlahBulan;
+            $b['rp_rata'] = $b['beli'] !== null ? $b['rata'] * $b['beli'] : null; // Rp rata-rata per bulan = rata-rata qty x Harga Beli
             // Nilai penerimaan = total diterima x harga Master (beli = pembelian, jual = per satuan)
             $b['nilai_beli'] = $b['beli'] !== null ? $b['total'] * $b['beli'] : null;
             $b['nilai_jual'] = $b['jual'] !== null ? $b['total'] * $b['jual'] : null;
@@ -489,6 +804,7 @@ class PenerimaanBarangController extends Controller
             if ($b['label'] === '' || ! isset($sudahHitung[$b['label']])) {
                 $sudahHitung[$b['label']] = true;
                 $jumlahRata += $b['rata'];
+                $totalRpRata += $b['rp_rata'] ?? 0;
                 $totalNilaiBeli += $b['nilai_beli'] ?? 0;
                 $totalNilaiJual += $b['nilai_jual'] ?? 0;
                 foreach ($b['bulan'] as $m => $v) {
@@ -505,11 +821,6 @@ class PenerimaanBarangController extends Controller
         for ($m = 1; $m <= 12; $m++) {
             $totalPctBln[$m] = $totalRpBeli[$m] > 0 ? ($totalRpJual[$m] - $totalRpBeli[$m]) / $totalRpBeli[$m] * 100 : null;
         }
-        // Persen = bagian rata-rata produk dari rata-rata seluruh produk yang tampil
-        foreach ($baris as &$b) {
-            $b['persen'] = $jumlahRata > 0 ? $b['rata'] / $jumlahRata * 100 : 0;
-        }
-        unset($b);
 
         $supplierList = PenerimaanBarang::query()->whereNotNull('supplier')->where('supplier', '!=', '')->distinct()->orderBy('supplier')->pluck('supplier');
         $kategoriList = Product::whereNotNull('kategori')->where('kategori', '!=', '')->distinct()->orderBy('kategori')->pluck('kategori');
@@ -530,9 +841,13 @@ class PenerimaanBarangController extends Controller
             'sampai'     => $sampai,
             'jumlahBulan' => $jumlahBulan,
             'jumlahRata' => $jumlahRata,
+            'totalRpRata' => $totalRpRata,
             'totalNilaiBeli' => $totalNilaiBeli,
             'totalNilaiJual' => $totalNilaiJual,
             'nilaiBulan' => $nilaiBulan,
+            'tBeli' => true,   // rekap ini khusus pembelian: semua nilai Rp dari Harga Beli
+            'tJual' => false,
+            'tPersen' => false,
             'totalRpBeli' => $totalRpBeli,
             'totalRpJual' => $totalRpJual,
             'totalPctBln' => $totalPctBln,
@@ -543,6 +858,9 @@ class PenerimaanBarangController extends Controller
             'fSupplier'  => $supplier,
             'fKategori'  => $kategori,
             'fJenis'     => $jenis,
+            'fKelompok'  => $kelompok,
+            'tanpaFakturN'   => (int) ($tanpaFaktur->n ?? 0),
+            'tanpaFakturQty' => (int) ($tanpaFaktur->qty ?? 0),
         ];
     }
 }

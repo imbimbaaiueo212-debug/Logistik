@@ -5,7 +5,7 @@
 @section('content')
 @include('partials.page-header', [
     'title'     => 'Input Manual Perubahan Harga',
-    'subtitle'  => 'Pilih produk lalu isi harga beli baru tanpa import file. Setelah disimpan, alurnya sama: ACC Beli, ACC Jual, baru harga di Master Product berubah.',
+    'subtitle'  => 'Pilih supplier, lalu isi harga beli untuk produk supplier itu: perubahan harga produk yang sudah ada maupun harga pertama produk baru. Setelah disimpan, alurnya sama: ACC Beli, ACC Jual, baru harga di Master Product berubah.',
     'back'      => route('penyesuaian-harga.index'),
     'backLabel' => 'Kembali',
     'secondary' => ['url' => route('penyesuaian-harga.create'), 'label' => 'Import dari file'],
@@ -40,10 +40,10 @@
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div>
             <label class="block text-xs font-medium text-gray-600 mb-1">Supplier <span class="text-red-600">*</span></label>
-            <select name="supplier_id" required class="{{ $inp }} w-full">
+            <select name="supplier_id" id="fSupplier" required class="{{ $inp }} w-full">
                 <option value="">-- Pilih supplier --</option>
                 @foreach($suppliers as $sp)
-                    <option value="{{ $sp->id }}" @selected((string) old('supplier_id') === (string) $sp->id)>{{ $sp->nama_supplier }}</option>
+                    <option value="{{ $sp->id }}" @selected((string) old('supplier_id', $supplierAwal ?: '') === (string) $sp->id)>{{ $sp->nama_supplier }}</option>
                 @endforeach
             </select>
         </div>
@@ -57,7 +57,7 @@
         </div>
         <div>
             <label class="block text-xs font-medium text-gray-600 mb-1">Nomor surat (opsional)</label>
-            <input type="text" name="nomor_surat" value="{{ old('nomor_surat') }}" maxlength="100" class="{{ $inp }} w-full">
+            <input type="text" name="nomor_surat" value="{{ old('nomor_surat') }}" maxlength="100" placeholder="kosong = otomatis, mis. 002/BEJ/HB/XII/2026" class="{{ $inp }} w-full">
         </div>
         <div>
             <label class="block text-xs font-medium text-gray-600 mb-1">Tanggal surat (opsional)</label>
@@ -151,7 +151,7 @@
 
 <div class="flex items-center gap-3 mb-8">
     <button class="bg-[#E85D2A] text-white px-5 py-2.5 rounded-xl text-sm">Simpan &amp; Tampilkan</button>
-    <span class="text-xs text-gray-500">Harga di Master Product baru berubah setelah ACC Beli dan ACC Jual.</span>
+    <span class="text-xs text-gray-500">Harga di Master Product baru berubah / terisi setelah ACC Beli dan ACC Jual.</span>
 </div>
 </form>
 
@@ -167,24 +167,35 @@
     var rp = function (n) { return 'Rp ' + Math.round(n).toLocaleString('id-ID'); };
     var tbody = $('tbody');
 
-    function isiOpsi(sel, kunci) {
-        var nilai = Array.from(new Set(PRODUK.map(function (p) { return p[kunci]; }))).sort();
-        nilai.forEach(function (v) { var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); });
+    // Produk yang tampil dibatasi pada supplier yang dipilih (relasi dari halaman Produk Supplier).
+    // Supplier belum dipilih = daftar kosong, supaya tidak salah memilih produk supplier lain.
+    function dasar() {
+        var s = parseInt($('fSupplier').value, 10);
+        if (!s) return [];
+        return PRODUK.filter(function (p) { return p.sup.indexOf(s) !== -1; });
     }
-    isiOpsi($('fKategori'), 'kategori');
+    function isiKategori() {
+        var sel = $('fKategori'), lama = sel.value;
+        sel.innerHTML = '<option value="">Semua</option>';
+        Array.from(new Set(dasar().map(function (p) { return p.kategori; }))).sort().forEach(function (v) {
+            var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o);
+        });
+        sel.value = Array.from(sel.options).some(function (o) { return o.value === lama; }) ? lama : '';
+    }
     function isiJenis() {
         var sel = $('fJenis'), lama = sel.value, k = $('fKategori').value;
         sel.innerHTML = '<option value="">Semua</option>';
-        var nilai = Array.from(new Set(PRODUK.filter(function (p) { return !k || p.kategori === k; }).map(function (p) { return p.jenis; }))).sort();
+        var nilai = Array.from(new Set(dasar().filter(function (p) { return !k || p.kategori === k; }).map(function (p) { return p.jenis; }))).sort();
         nilai.forEach(function (v) { var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); });
         sel.value = nilai.indexOf(lama) !== -1 ? lama : '';
     }
-    isiJenis();
+    isiKategori(); isiJenis();
     $('fKategori').addEventListener('change', isiJenis);
+    $('fSupplier').addEventListener('change', function () { pilih = {}; isiKategori(); isiJenis(); gambar(); });
 
     function tampil() {
         var k = $('fKategori').value, j = $('fJenis').value, b = $('fBeli').value, c = $('fCari').value.toLowerCase().trim();
-        return PRODUK.filter(function (p) {
+        return dasar().filter(function (p) {
             return (!k || p.kategori === k) && (!j || p.jenis === j)
                 && (b === '' || Math.round(p.beli) === Math.round(parseFloat(b)) || Math.round(p.beli / p.isi) === Math.round(parseFloat(b)))
                 && (!c || p.nama.toLowerCase().indexOf(c) !== -1);
@@ -202,6 +213,7 @@
     function selisihHtml(p) {
         var v = baru[p.id];
         if (v === undefined || !isFinite(v)) return '<span class="text-gray-300">-</span>';
+        if (!p.punya) return '<span class="text-emerald-700 font-semibold">harga pertama</span>';
         var d = v - p.beli;
         if (Math.round(d) === 0) return '<span class="text-gray-500">sama</span>';
         return d > 0 ? '<span class="text-green-700 font-semibold">&#9650; +' + Math.round(d).toLocaleString('id-ID') + '</span>'
@@ -218,11 +230,11 @@
               + '<td class="px-3 py-1.5 text-gray-600">' + esc(p.kategori) + '</td>'
               + '<td class="px-3 py-1.5 text-gray-600">' + esc(p.jenis) + '</td>'
               + '<td class="px-3 py-1.5 text-right text-gray-500">' + p.isi + '</td>'
-              + '<td class="px-3 py-1.5 text-right">' + rp(p.beli) + (p.isi > 1 ? '<div class="text-[11px] text-gray-400">' + rp(p.beli / p.isi) + ' / satuan</div>' : '') + '</td>'
+              + '<td class="px-3 py-1.5 text-right">' + (p.punya ? rp(p.beli) + (p.isi > 1 ? '<div class="text-[11px] text-gray-400">' + rp(p.beli / p.isi) + ' / satuan</div>' : '') : '<span class="text-gray-400">Belum ada harga</span><div class="text-[11px] text-emerald-600">produk baru</div>') + '</td>'
               + '<td class="px-3 py-1.5 text-right"><input type="number" min="0" step="any" class="baru border border-gray-300 rounded-lg px-2 py-1 text-sm w-32 text-right" value="' + (v !== undefined && isFinite(v) ? v : '') + '"></td>'
               + '<td class="px-3 py-1.5 text-right sel">' + selisihHtml(p) + '</td></tr>';
         });
-        tbody.innerHTML = h || '<tr><td colspan="8" class="px-3 py-6 text-center text-gray-400">Tidak ada produk yang cocok dengan filter.</td></tr>';
+        tbody.innerHTML = h || '<tr><td colspan="8" class="px-3 py-6 text-center text-gray-400">' + (parseInt($('fSupplier').value, 10) ? 'Tidak ada produk supplier ini yang cocok dengan filter. Produk baru dibuat dari menu Suplier &rsaquo; Produk Supplier.' : 'Pilih supplier dulu pada bagian 1, lalu produk supplier itu tampil di sini.') + '</td></tr>';
         hitungInfo();
     }
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
@@ -273,6 +285,7 @@
         PRODUK.forEach(function (p) {
             var v = baru[p.id];
             if (v === undefined || !isFinite(v) || Math.round(v) === Math.round(p.beli)) return;
+            if (!p.punya && v <= 0) return;   // produk baru wajib diberi harga lebih dari 0
             ['product_id', 'harga_baru'].forEach(function (k) {
                 var i = document.createElement('input'); i.type = 'hidden';
                 i.name = 'items[' + n + '][' + k + ']'; i.value = k === 'product_id' ? p.id : v; box.appendChild(i);

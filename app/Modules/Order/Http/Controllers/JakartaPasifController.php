@@ -25,6 +25,7 @@ use App\Modules\Order\Http\Controllers\Concerns\OrderHelpers;
 class JakartaPasifController extends Controller
 {
     use OrderHelpers;
+    use \App\Modules\Order\Http\Controllers\Concerns\SyncBatchHelpers;
 
 
 
@@ -192,7 +193,7 @@ public function syncJktPasifFromBimbashop()
     // =====================================================
     // Tambahan: order Payment Method wallet / other dengan SKU apa pun (mis. -SMG, -SBY)
     // ikut ditarik ke Jakarta, karena halaman Jakarta menampung semuanya. SKU LG tetap milik Logistik.
-    $bimbashopOrders = BimbashopOrder::where(function ($q) {
+    $qOrder = BimbashopOrder::where(function ($q) {
             foreach (self::JENIS_PASIF as $j) {
                 $q->orWhere('item_sku', 'like', "%{$j}%");
             }
@@ -200,9 +201,10 @@ public function syncJktPasifFromBimbashop()
                 $w->whereIn(DB::raw('LOWER(TRIM(payment_method))'), ['wallet', 'other'])
                   ->where('item_sku', 'not like', '%-LG%');
             });
-        })
-        ->get()
-        ->groupBy('order_id')
+        });
+
+    // Sync per batch (lihat SyncBatchHelpers): hanya sebagian order_id per permintaan
+    $bimbashopOrders = $this->ambilBatchOrder($qOrder)
         ->filter(function ($items) {
             if ($items->contains(fn ($o) => $this->jenisDariSku($o->item_sku) !== null)) {
                 return true;
@@ -215,6 +217,7 @@ public function syncJktPasifFromBimbashop()
         });
 
     $totalOrder = $bimbashopOrders->count();
+    $this->muatCasdanaBatch($bimbashopOrders->keys()->all());
 
     Log::info("JKTP Sync dimulai. Total order ditemukan: {$totalOrder}");
 
@@ -294,12 +297,7 @@ public function syncJktPasifFromBimbashop()
         // =================================================
         // CASDANA (OPSIONAL)
         // =================================================
-        $casdana = CasdanaTransaction::where(function ($q) use ($orderId) {
-            $q->where('invoice_number', 'like', "%{$orderId}%")
-              ->orWhere('invoice_number', $orderId);
-        })
-        ->latest('id')
-        ->first();
+        $casdana = $this->cariCasdana($orderId);
 
         $statusCasdana = $casdana
             ? strtoupper(trim($casdana->status ?? ''))
@@ -403,6 +401,7 @@ public function syncJktPasifFromBimbashop()
             $firstItem->shipping_address_2,
             $firstItem->shipping_city
         ]))) ?: $namaUnit;
+        $kirim = mb_substr($kirim, 0, 255);   // kolom kirim maksimal 255 karakter
 
         $ongkir = (int) ($firstItem->ship_total ?? 0);
         $statusKirim = $ongkir > 0 ? 'Dikirim' : 'Diambil';
@@ -503,6 +502,20 @@ public function syncJktPasifFromBimbashop()
     }
 
     Log::info("JKTP Sync selesai. Inserted={$inserted}, SkipExists={$skipExists}");
+
+    $this->hasilBatch = [
+        'total'         => $totalOrder,
+        'masuk'         => $inserted,
+        'sudah_ada'     => $skipExists,
+        'tanpa_casdana' => $masukTanpa,
+        'belum_lengkap' => count($skipData),
+        'contoh'        => array_slice($skipData, 0, 10),
+        'per_rumah'     => $perRumah,
+        'error'         => count($errors),
+        'contoh_error'  => array_slice($errors, 0, 5),
+        'terakhir'      => $this->batchTerakhir,
+        'selesai'       => $this->batchSelesai,
+    ];
 
     return redirect()
         ->route('order.jakarta-pasif')

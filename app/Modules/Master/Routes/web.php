@@ -6,6 +6,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Modules\Master\Http\Controllers\CategoryController;
 use App\Modules\Master\Http\Controllers\DatabaseUserController;
+use App\Modules\Master\Http\Controllers\ItemController;
 use App\Modules\Master\Http\Controllers\ProductController;
 use App\Modules\Master\Http\Controllers\StokisMitraController;
 use App\Modules\Master\Http\Controllers\StokisPasifController;
@@ -16,6 +17,7 @@ use App\Modules\Master\Http\Controllers\UnitKemitraanUserExportController;
 use App\Modules\Master\Http\Controllers\UserController;
 use App\Modules\Master\Http\Controllers\UserExportController;
 use App\Modules\Master\Http\Controllers\WarehouseController;
+use App\Modules\Master\Http\Controllers\SupplierDetailController;
 
 // ====================== USERS ======================
 Route::resource('users', UserController::class);
@@ -27,25 +29,28 @@ Route::put('/users/{id}/access', [UserController::class, 'updateAccess'])->name(
 // ====================== SUPPLIERS ======================
 Route::resource('suppliers', SupplierController::class);
 
+// ====================== ITEM (data produk tanpa harga; sumber Master Produk/Rekap) ======================
+Route::get('/items/export', [ItemController::class, 'export'])->name('items.export');
+Route::post('/items/import', [ItemController::class, 'import'])->name('items.import');
+Route::resource('items', ItemController::class)->except(['show']);
+
 // ====================== PRODUCTS ======================
-Route::resource('products', ProductController::class)->except(['show']);
-
+// Master Produk = REKAP (hanya lihat + export). Data diubah di menu Item, harga lewat Penyesuaian Harga.
+Route::get('/products', [ProductController::class, 'index'])->name('products.index');
 Route::get('/products/export', [ProductController::class, 'export'])->name('products.export');
-Route::post('/products/import', [ProductController::class, 'import'])->name('products.import');
-
-// Tambahkan ini
-Route::post('/products/bulk-edit-data', [ProductController::class, 'getBulkEditData'])
-     ->name('products.bulk-edit-data');
-
-Route::post('/products/bulk-update', [ProductController::class, 'bulkUpdate'])
-     ->name('products.bulk-update');
 
 // ====================== CATEGORIES ======================
 Route::resource('categories', CategoryController::class);
 
+Route::get('/supplier-detail', [SupplierDetailController::class, 'index'])->name('supplier-detail.index');
+Route::post('/supplier-detail', [SupplierDetailController::class, 'store'])->name('supplier-detail.store');
+Route::put('/supplier-detail/{id}', [SupplierDetailController::class, 'update'])->name('supplier-detail.update');
+Route::delete('/supplier-detail/{id}', [SupplierDetailController::class, 'destroy'])->name('supplier-detail.destroy');
+
 // ====================== SUPPLIER PRODUCT ======================
 Route::get('/supplier-product', [SupplierProductController::class, 'index'])->name('supplier-product.index');
 Route::post('/supplier-product', [SupplierProductController::class, 'store'])->name('supplier-product.store');
+Route::post('/supplier-product/dari-penerimaan', [SupplierProductController::class, 'dariPenerimaan'])->name('supplier-product.dari-penerimaan');
 Route::get('/supplier-product/{supplierId}/{productId}/edit', [SupplierProductController::class, 'edit'])->name('supplier-product.edit');
 Route::put('/supplier-product/{supplierId}/{productId}', [SupplierProductController::class, 'update'])->name('supplier-product.update');
 Route::delete('/supplier-product/{supplierId}/{productId}', [SupplierProductController::class, 'destroy'])->name('supplier-product.destroy');
@@ -71,6 +76,9 @@ Route::post('/user-export/import', [UserExportController::class, 'import'])->nam
 
 // Optional: Delete (jika kamu pakai)
 Route::delete('/user-export/{id}', [UserExportController::class, 'destroy'])->name('user-export.destroy');
+
+Route::get('/user-export/{id}/edit', [UserExportController::class, 'edit'])->name('user-export.edit');
+Route::put('/user-export/{id}', [UserExportController::class, 'update'])->name('user-export.update');
 
 //stokis apps
 // Stokis Mitra
@@ -128,12 +136,17 @@ Route::prefix('penyesuaian-harga')
         Route::get('/input-manual', [$c, 'manual'])->name('manual');
         Route::post('/input-manual', [$c, 'simpanManual'])->name('manual.simpan');
         Route::get('/unduh-pdf', [$c, 'pdf'])->name('pdf');
+        Route::get('/histori-rumus', [$c, 'historiRumus'])->name('histori-rumus');
+        Route::get('/rekap', [$c, 'rekap'])->name('rekap');
+        Route::get('/rekap/export', [$c, 'rekapExport'])->name('rekap.export');
         Route::get('/{id}', [$c, 'show'])->whereNumber('id')->name('show');
         Route::post('/import', [$c, 'import'])->name('import');
         Route::post('/{id}/setujui', [$c, 'setujui'])->whereNumber('id')->name('setujui');
         Route::post('/{id}/ubah-info', [$c, 'ubahInfo'])->whereNumber('id')->name('ubah-info');
         Route::post('/{id}/hapus', [$c, 'hapus'])->whereNumber('id')->name('hapus');
         Route::post('/{id}/tolak', [$c, 'tolak'])->whereNumber('id')->name('tolak');
+        Route::post('/{id}/hitung-persen', [$c, 'hitungPersen'])->whereNumber('id')->name('hitung-persen');
+        Route::post('/{id}/kembalikan-persen', [$c, 'kembalikanPersen'])->whereNumber('id')->name('kembalikan-persen');
         Route::post('/{id}/bukti-acc', [$c, 'buktiAcc'])->whereNumber('id')->name('bukti-acc');
         Route::post('/{id}/lampiran', [$c, 'tambahLampiran'])->whereNumber('id')->name('lampiran');
         Route::post('/{id}/berkas/{fileId}/hapus', [$c, 'hapusLampiran'])->whereNumber(['id', 'fileId'])->name('lampiran-hapus');
@@ -151,6 +164,9 @@ Route::prefix('penyesuaian-harga-jual')
         Route::get('/', [$c, 'indexJual'])->name('index');
         Route::get('/unduh-pdf', [$c, 'pdfJual'])->name('pdf');
         Route::post('/{id}/pengali', [$c, 'simpanPengali'])->whereNumber('id')->name('pengali');
+        Route::post('/{id}/harga-manual', [$c, 'simpanHargaManual'])->whereNumber('id')->name('harga-manual');
+        Route::get('/{id}/edit/{baris}', [$c, 'editJual'])->whereNumber(['id', 'baris'])->name('edit');
+        Route::post('/{id}/role/{baris}', [$c, 'simpanRole'])->whereNumber(['id', 'baris'])->name('role');
         Route::post('/{id}/setujui', [$c, 'setujuiJual'])->whereNumber('id')->name('setujui');
         Route::post('/{id}/tolak', [$c, 'tolak'])->whereNumber('id')->name('tolak');
         Route::get('/{id}', [$c, 'showJual'])->whereNumber('id')->name('show');

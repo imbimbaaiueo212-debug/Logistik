@@ -41,6 +41,15 @@ private function addBusinessDays(Carbon $startDate, int $days = 2)
  */
 private function isHoliday($date)
 {
+    // Hari libur nasional DIMATIKAN sementara: pesanan tetap masuk di hari libur, jadi estimasi
+    // print / persiapan tidak lagi melompati tanggal merah (hari Minggu tetap dilewati).
+    // Ubah ke true untuk mengaktifkan lagi.
+    $hariLiburAktif = false;
+
+    if (! $hariLiburAktif) {
+        return false;
+    }
+
     $holidays = [
         '2026-01-01',
         '2026-01-16',
@@ -107,9 +116,9 @@ private function unitKemitraanByNoCab($noCab)
 /**
  * Aturan masuk Penjualan TANPA Casdana untuk Payment Method wallet / other.
  *
- * Order biMBA Shop dengan payment_method "wallet" atau "other" tidak punya transaksi Casdana,
+ * Order biMBA Shop dengan payment_method "wallet", "other" atau "cod" tidak punya transaksi Casdana,
  * tapi tetap boleh masuk jika datanya lengkap:
- *  - status order biMBA Shop sudah dibayar (completed / processing)
+ *  - status order biMBA Shop completed / processing / packed / shipping / on-hold (bukan cancelled / failed / refunded)
  *  - No Cabang ada (billing_last_name)  [hanya jika $wajibNoCab]
  *  - Nama Unit ada (hasil resolveNamaUnit bukan kosong / "-")
  *  - total order lebih dari 0
@@ -117,9 +126,17 @@ private function unitKemitraanByNoCab($noCab)
  *
  * @return array{metode: bool, lengkap: bool, kurang: string}
  */
-private function cekTanpaCasdana($f, bool $wajibNoCab = true): array
+private function cekTanpaCasdana($f, bool $wajibNoCab = true, bool $termasukBacs = false): array
 {
-    $metode = in_array(strtolower(trim((string) $f->payment_method)), ['wallet', 'other'], true);
+    $daftarMetode = ['wallet', 'other', 'cod'];
+
+    // bacs (transfer bank manual) ikut dihitung hanya untuk alur aktif (Jakarta Aktif / Logistik Aktif);
+    // alur pasif sudah punya aturan bacs sendiri.
+    if ($termasukBacs) {
+        $daftarMetode[] = 'bacs';
+    }
+
+    $metode = in_array(strtolower(trim((string) $f->payment_method)), $daftarMetode, true);
 
     if (! $metode) {
         return ['metode' => false, 'lengkap' => false, 'kurang' => ''];
@@ -129,7 +146,9 @@ private function cekTanpaCasdana($f, bool $wajibNoCab = true): array
 
     $statusOrder = preg_replace('/^wc-/', '', strtolower(trim((string) $f->status)));
 
-    if (! in_array($statusOrder, ['completed', 'processing'], true)) {
+    // on-hold ikut dihitung: order wallet/other/cod/bacs tanpa Casdana sering tertahan on-hold
+    // padahal sudah dibayar di luar Casdana (sama dengan Excel stok). Dibatalkan / gagal / refund tetap tidak.
+    if (! in_array($statusOrder, ['completed', 'processing', 'packed', 'shipping', 'shipped', 'on-hold', 'on_hold', 'onhold', 'on hold'], true)) {
         $kurang[] = 'order belum dibayar (status ' . (trim((string) $f->status) ?: '-') . ')';
     }
 
@@ -155,13 +174,14 @@ private function cekTanpaCasdana($f, bool $wajibNoCab = true): array
 
 /**
  * Status pembayaran untuk order tanpa Casdana berdasarkan Payment Method:
- * wallet -> DEPOSIT, other -> LICENSI, selain itu MANUAL.
+ * wallet -> DEPOSIT, other -> LICENSI, cod -> MANUAL, selain itu MANUAL.
  */
 private function statusBayarTanpaCasdana($paymentMethod): string
 {
     return match (strtolower(trim((string) $paymentMethod))) {
         'wallet' => 'DEPOSIT',
         'other'  => 'LICENSI',
+        'cod'    => 'MANUAL',
         default  => 'MANUAL',
     };
 }

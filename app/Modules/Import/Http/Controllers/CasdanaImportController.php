@@ -11,6 +11,8 @@ use App\Modules\Import\Http\Controllers\Concerns\ManualOrderSyncHelpers;
 
 class CasdanaImportController extends Controller
 {
+    use \App\Modules\Import\Http\Controllers\Concerns\SinkronBertahap;
+
     use ManualOrderSyncHelpers;
 
 
@@ -60,65 +62,119 @@ public function casdana(Request $request)
  */
 public function casdanaStore(Request $request)
 {
+    // Import file besar / banyak butuh waktu & memori lebih dari default server
+    @set_time_limit(300);
+    @ini_set('memory_limit', '768M');
+
     $request->validate([
-        'import_file' => 'required|file|mimes:xlsx,xls,csv|max:10240',
+        'import_file' => ['required'],
     ]);
 
-    try {
-        $file = $request->file('import_file');
-        $originalName = $file->getClientOriginalName();
-
-        // Backup file
-        $filename = time() . '_' . $originalName;
-        $file->storeAs('imports/casdana', $filename, 'public');
-
-        Log::info("Mulai import Casdana: " . $originalName);
-
-        // Proses Import
-        $import = new \App\Modules\Import\Imports\CasdanaImport;
-        Excel::import($import, $file);
-
-        Log::info("Import Casdana berhasil: {$originalName} (baru: {$import->created}, update: {$import->updated})");
-        // === SYNC STATUS SHOP: Casdana SUCCESS -> order biMBA Shop jadi processing ===
-        $infoShop = '';
-        try {
-            $r = app(\App\Modules\Import\Services\CasdanaStatusSync::class)->sync();
-            Log::info('Sync status Shop dari Casdana: ' . json_encode($r));
-            $infoShop = " {$r['order_diubah']} order biMBA Shop berubah menjadi Processing.";
-        } catch (\Throwable $e) {
-            Log::error('Sync status Shop dari Casdana gagal: ' . $e->getMessage());
-        }
-
-        // === SYNC MANUAL ===
-
-        try {
-            $result = $this->syncManualFromBimbashopCasdana();
-            Log::info("Sync Manual dari Bimbashop/Casdana: " . json_encode($result));
-        } catch (\Throwable $e) {
-            Log::error("Sync Manual gagal: " . $e->getMessage());
-        }
-
-        return redirect()->route('import.casdana')
-                         ->with('success', "✅ Data Casdana berhasil diimport! File: {$originalName} — {$import->created} baru, {$import->updated} diperbarui.{$infoShop}");
-
-    } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
-        $failures = $e->failures();
-        $errorMsg = 'Validasi gagal: ';
-        foreach ($failures as $failure) {
-            $errorMsg .= "Baris {$failure->row()} → " . implode(', ', $failure->errors()) . " | ";
-        }
-
-        Log::error("Casdana Import Validation Error: " . $errorMsg);
-        
-        return redirect()->route('import.casdana')
-                         ->with('error', '❌ ' . $errorMsg);
-
-    } catch (\Exception $e) {
-        Log::error("Casdana Import Error: " . $e->getMessage());
-        
-        return redirect()->route('import.casdana')
-                         ->with('error', '❌ Gagal mengimport data: ' . $e->getMessage());
+    $files = array_values(array_filter(\Illuminate\Support\Arr::wrap($request->file('import_file'))));
+    if (count($files) > 1000) {
+        return back()->with('error', '❌ Maksimal 1.000 file sekali upload.');
     }
+
+    // Urut nama file supaya hasil selalu sama (invoice yang sama di beberapa file: file terakhir menjadi data akhir)
+    usort($files, fn ($a, $b) => strnatcasecmp($a->getClientOriginalName(), $b->getClientOriginalName()));
+
+    $berhasil = [];
+    $gagal    = [];
+
+    foreach ($files as $file) {
+        $originalName = $file->getClientOriginalName();
+        $ext = strtolower($file->getClientOriginalExtension());
+
+        if (! $file->isValid() || ! in_array($ext, ['xlsx', 'xls', 'csv'], true) || $file->getSize() > 10 * 1024 * 1024) {
+            $gagal[] = $originalName . ' (harus xlsx / xls / csv, maksimal 10 MB)';
+            continue;
+        }
+
+        try {
+            // Backup file
+            $file->storeAs('imports/casdana', time() . '_' . $originalName, 'public');
+
+            Log::info("Mulai import Casdana: " . $originalName);
+            $import = new \App\Modules\Import\Imports\CasdanaImport;
+            Excel::import($import, $file);
+            Log::info("Import Casdana berhasil: {$originalName} (baru: {$import->created}, update: {$import->updated})");
+
+            $berhasil[] = "{$originalName} ({$import->created} baru, {$import->updated} diperbarui)";
+        } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
+            $msg = '';
+            foreach ($e->failures() as $failure) {
+                $msg .= "baris {$failure->row()}: " . implode(', ', $failure->errors()) . '; ';
+            }
+            Log::error("Casdana Import Validation Error ({$originalName}): " . $msg);
+            $gagal[] = $originalName . ' (' . $msg . ')';
+        } catch (\Throwable $e) {
+            Log::error("Casdana Import Error ({$originalName}): " . $e->getMessage());
+            $gagal[] = $originalName . ' (' . $e->getMessage() . ')';
+        }
+    }
+
+    // Mode per file (dipanggil dari halaman lewat AJAX): tanpa sinkron, sinkron dipanggil sekali di akhir
+    if ($request->expectsJson()) {
+        return response()->json([
+            'ok'       => ! empty($berhasil) && empty($gagal),
+            'berhasil' => $berhasil,
+            'gagal'    => $gagal,
+        ]);
+    }
+
+    if (empty($berhasil)) {
+        return redirect()->route('import.casdana')
+                         ->with('error', '❌ Gagal mengimport data: ' . implode(' | ', $gagal));
+    }
+
+    $infoShop = $this->jalankanSinkronCasdana();
+
+    $redirect = redirect()->route('import.casdana')
+                          ->with('success', '✅ Data Casdana berhasil diimport! ' . count($berhasil) . ' file: ' . implode(', ', $berhasil) . '.' . $infoShop);
+    if (! empty($gagal)) {
+        $redirect->with('error', '⚠️ ' . count($gagal) . ' file gagal: ' . implode(' | ', $gagal));
+    }
+
+    return $redirect;
+}
+
+/**
+ * Sinkron setelah import (SEKALI setelah semua file): Casdana SUCCESS -> order biMBA Shop jadi processing,
+ * lalu sinkron Manual.
+ */
+private function jalankanSinkronCasdana(): string
+{
+    @set_time_limit(300);
+    @ini_set('memory_limit', '768M');
+
+    $infoShop = '';
+    try {
+        $r = app(\App\Modules\Import\Services\CasdanaStatusSync::class)->sync();
+        Log::info('Sync status Shop dari Casdana: ' . json_encode($r));
+        $infoShop = " Status sync diperbarui: {$r['header_diperbarui']} baris (status biMBA Shop dan Kasdana tidak diubah).";
+    } catch (\Throwable $e) {
+        Log::error('Sync status Shop dari Casdana gagal: ' . $e->getMessage());
+    }
+
+    try {
+        $result = $this->syncManualFromBimbashopCasdana();
+        Log::info("Sync Manual dari Bimbashop/Casdana: " . json_encode($result));
+    } catch (\Throwable $e) {
+        Log::error("Sync Manual gagal: " . $e->getMessage());
+    }
+
+    return $infoShop;
+}
+
+/** Dipanggil halaman setelah semua file selesai diupload (mode per file). */
+public function casdanaSinkron(Request $request)
+{
+    // Mode bertahap (langkah kecil, tanpa Request Timeout); tanpa parameter langkah = cara lama
+    if ($request->filled('langkah')) {
+        return $this->sinkronBertahap($request, 'casdana');
+    }
+
+    return response()->json(['ok' => true, 'info' => trim($this->jalankanSinkronCasdana())]);
 }
 
     public function casdanaedit($id)

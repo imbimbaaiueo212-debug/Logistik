@@ -1,6 +1,6 @@
 @extends('layouts.panel')
 
-@section('title', 'Master Produk')
+@section('title', 'Rekap Produk')
 
 @section('content')
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
@@ -13,15 +13,9 @@
     @endif
 
     <div class="flex justify-between mb-6 items-center">
-        <h3 class="text-xl font-semibold">Master Product</h3>
+        <div><h3 class="text-xl font-semibold">Rekap Produk</h3><p class="text-sm text-gray-500">Hanya untuk dilihat. Data produk diubah di menu Item, harga lewat Penyesuaian Harga.</p></div>
         <div class="flex gap-2">
             <a href="{{ route('products.export') }}" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">Export</a>
-            <form action="{{ route('products.import') }}" method="POST" enctype="multipart/form-data" class="flex gap-2">
-                @csrf
-                <input type="file" name="file" class="border p-1 rounded">
-                <button class="bg-blue-500 text-white px-3 rounded">Import</button>
-            </form>
-            <a href="{{ route('products.create') }}" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">+ Tambah</a>
         </div>
     </div>
 
@@ -94,72 +88,93 @@
             Reset
         </a>
 
-        <button type="button"
-                id="btnEditMulti"
-                onclick="showBulkEditModal()"
-                class="hidden bg-yellow-600 hover:bg-yellow-700 text-white px-5 py-2 rounded font-medium">
-            ✏️ Edit Multi (<span id="selectedCount">0</span>)
-        </button>
+        {{-- Pilih kolom yang ditampilkan (tersimpan di browser) --}}
+        <div class="relative">
+            <button type="button" id="btnKolom" class="bg-white border border-gray-400 text-gray-700 px-4 py-2 rounded hover:bg-gray-50">
+                Kolom ▾ <span id="jmlKolom" class="text-xs text-gray-500"></span>
+            </button>
+            <div id="panelKolom" class="hidden absolute z-50 mt-1 w-64 bg-white border border-gray-300 rounded-lg shadow-lg p-3 right-0">
+                <div class="flex justify-between text-xs mb-2">
+                    <button type="button" id="kolomSemua" class="text-blue-600 hover:underline">Tampilkan semua</button>
+                    <button type="button" id="kolomTutup" class="text-gray-500 hover:underline">Tutup</button>
+                </div>
+                <div id="daftarKolom" class="space-y-1 text-sm max-h-72 overflow-y-auto"></div>
+            </div>
+        </div>
 
     </form>
 
     <div class="overflow-x-auto overflow-y-auto max-h-[calc(100vh-280px)]">
-        <table class="w-full border border-gray-200 text-sm">
+        <table id="tabelRekap" class="w-full border border-gray-200 text-sm">
             <thead>
+                @php
+                    $g  = 'sticky top-0 z-30 h-9 p-1 text-center text-xs font-bold border-l-2 border-gray-500';
+                    $hh = 'sticky z-30 p-3';
+                    $pol = 'sticky top-0 z-30 bg-gray-100 p-3';
+                @endphp
                 <tr>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">
-                        <input type="checkbox" id="checkAll" class="w-4 h-4 cursor-pointer">
-                    </th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">No</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-left">Jenis</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-left">Kategori</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-left">Sub Kategori</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">Label</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-left">Nama Produk</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">Satuan</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-right">Berat</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-right">Berat Paket</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-right">Harga Beli</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-right">Harga Jual</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-right">Satuan Publis</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">Status</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">Isi</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">Role</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">Tgl Rilis</th>
-                    <th class="sticky top-0 z-30 bg-gray-100 p-3 text-center">Aksi</th>
+                                        <th rowspan="2" class="{{ $pol }} text-center">No</th>
+                    <th rowspan="2" class="{{ $pol }} text-left">Jenis</th>
+                    <th rowspan="2" class="{{ $pol }} text-left">Kategori</th>
+                    <th rowspan="2" class="{{ $pol }} text-left">Sub Kategori</th>
+                    <th rowspan="2" class="{{ $pol }} text-center">Label</th>
+                    <th rowspan="2" class="{{ $pol }} text-center">SKU</th>
+                    <th rowspan="2" class="{{ $pol }} text-left">Nama Produk</th>
+                    <th colspan="5" class="{{ $g }} bg-sky-300 text-sky-950">NILAI HARGA (Supplier)</th>
+                    <th colspan="4" class="{{ $g }} bg-emerald-300 text-emerald-950">NILAI HARGA (biMBA Logistik)</th>
+                    <th colspan="3" class="{{ $g }} bg-amber-300 text-amber-950">biMBA Shop</th>
+                    <th rowspan="2" class="{{ $pol }} text-center border-l-2 border-gray-500">Role</th>
+                    <th rowspan="2" class="{{ $pol }} text-left">Keterangan (rumus)</th>
+                    <th rowspan="2" class="{{ $pol }} text-left">Supplier</th>
+                    
+                </tr>
+                <tr>
+                    <th class="{{ $hh }} bg-sky-100 text-right border-l-2 border-gray-500" style="top:36px">Berat</th>
+                    <th class="{{ $hh }} bg-sky-100 text-right" style="top:36px">Harga</th>
+                    <th class="{{ $hh }} bg-sky-100 text-center" style="top:36px">Isi</th>
+                    <th class="{{ $hh }} bg-sky-100 text-center" style="top:36px">Satuan</th>
+                    <th class="{{ $hh }} bg-sky-100 text-center" style="top:36px">Tgl Rilis</th>
+                    <th class="{{ $hh }} bg-emerald-100 text-right border-l-2 border-gray-500" style="top:36px">Berat</th>
+                    <th class="{{ $hh }} bg-emerald-100 text-right" style="top:36px">Harga</th>
+                    <th class="{{ $hh }} bg-emerald-100 text-right" style="top:36px">Rounded</th>
+                    <th class="{{ $hh }} bg-emerald-100 text-center" style="top:36px">Satuan Jual</th>
+                    <th class="{{ $hh }} bg-amber-100 text-right border-l-2 border-gray-500" style="top:36px">Harga Jual</th>
+                    <th class="{{ $hh }} bg-amber-100 text-center" style="top:36px">Isi</th>
+                    <th class="{{ $hh }} bg-amber-100 text-center" style="top:36px">Tgl Rilis</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($products as $p)
                 <tr class="border-t hover:bg-gray-50">
-                    <td class="p-3 text-center">
-                        <input type="checkbox"
-                               class="product-checkbox w-4 h-4 cursor-pointer"
-                               value="{{ $p->id }}"
-                               data-kode="{{ $p->kode ?? '' }}"
-                               data-label="{{ $p->label ?? '' }}"
-                               data-kategori="{{ $p->kategori ?? '' }}"
-                               data-sub-kategori="{{ $p->sub_kategori ?? '' }}"
-                               data-name="{{ $p->name ?? '' }}"
-                               data-jenis="{{ $p->jenis ?? '' }}"
-                               data-satuan="{{ $p->satuan ?? '' }}"
-                               data-harga-beli="{{ $p->harga_beli ?? '' }}"
-                               data-harga-jual="{{ $p->harga_jual ?? '' }}"
-                               data-isi="{{ $p->isi ?? '' }}"
-                               data-role="{{ $p->role ?? '' }}"
-                               data-status="{{ $p->status ?? '' }}"
-                               data-tanggal-rilis="{{ $p->tanggal_rilis ?? '' }}">
-                    </td>
                     <td class="text-center">{{ $products->firstItem() + $loop->index }}</td>
                     <td>{{ $p->jenis }}</td>
                     <td>{{ $p->kategori }}</td>
                     <td>{{ $p->sub_kategori }}</td>
                     <td class="text-center">{{ $p->label ?? '-' }}</td>
+                    <td class="text-center">{{ $p->sku ?: ($p->label ?: '-') }}</td>
                     <td>{{ $p->name }}</td>
-                    <td class="text-center">{{ $p->satuan }}</td>
-                    <td class="text-right">{{ $p->berat_satuan ? number_format($p->berat_satuan,3,',','.') . ' Kg' : '-' }}</td>
-                    <td class="text-right">{{ $p->berat_paket ? number_format($p->berat_paket,3,',','.') . ' Kg' : '-' }}</td>
-                    <td class="text-right">
+                    @php
+                        // Rumus yang dipakai produk ini: dari batch penyesuaian terakhir; belum pernah disesuaikan = rumus 2024 (bawaan)
+                        $bt        = $p->hargaBatch;
+                        $adaModul  = \App\Modules\Master\Models\Product::adalahModul($p->jenis);
+                        $pengali   = $bt ? ($adaModul ? $bt->pengaliModul() : $bt->pengaliLain())
+                                         : ($adaModul ? \App\Modules\Master\Models\Product::PENGALI_MODUL : \App\Modules\Master\Models\Product::PENGALI_LAINNYA);
+                        $isiHitung = max(1, (int) ($p->isi ?: 1));
+                        // Tgl Rilis: dari Penyesuaian Harga setelah disetujui (Beli untuk blok Supplier, Jual untuk Publish)
+                        // Supplier: tanggal ACC Beli; bila belum ada, Tgl Rilis dari Item. Publish: hanya dari ACC Jual.
+                        $tglRilisBeli = $bt
+                            ? ($bt->tanggal_acc_beli ?? $bt->acc_beli_at)
+                            : ($p->tanggal_rilis ? \Carbon\Carbon::parse($p->tanggal_rilis) : null);
+                        $tglRilisJual = $bt ? ($bt->tanggal_acc_jual ?? $bt->published_at) : null;
+                        $normal    = $p->harga_beli !== null && $p->harga_beli > 0 ? (float) $p->harga_beli * $pengali : null;
+                        $bulatSat  = $p->harga_jual ? (float) $p->harga_jual / $isiHitung : null;
+                        $ketRumus  = $bt
+                            ? '&times;' . rtrim(rtrim(number_format($pengali, 4, ',', '.'), '0'), ',') . ' · bulat Rp ' . number_format($bt->pembulatan(), 0, ',', '.') . ($bt->no_ra ? ' · ' . e($bt->no_ra) : '')
+                            : 'Rumus 2024 &times;' . rtrim(rtrim(number_format($pengali, 4, ',', '.'), '0'), ',');
+                    @endphp
+                    {{-- SUPPLIER --}}
+                    <td class="text-right bg-sky-50 border-l-2 border-gray-400">{{ $p->berat_satuan ? number_format($p->berat_satuan,4,',','.') : '-' }}</td>
+                    <td class="text-right bg-sky-50">
                         Rp {{ $p->harga_beli ? number_format($p->harga_beli) : '-' }}
                         @if($p->harga_diubah_pada)
                             @php $tglBerlaku = $p->hargaBatch?->berlaku_mulai ?? $p->harga_diubah_pada; @endphp
@@ -167,7 +182,16 @@
                             class="block whitespace-nowrap text-[10px] leading-tight text-green-700">✓ {{ $tglBerlaku->format('d/m/Y') }}</span>
                         @endif
                     </td>
-                    <td class="text-right">
+                    <td class="text-center bg-sky-50">{{ $p->isi_supplier ?: 1 }}</td>
+                    <td class="text-center bg-sky-50">{{ $p->satuan }}</td>
+                    <td class="text-center bg-sky-50 whitespace-nowrap">{{ $tglRilisBeli ? $tglRilisBeli->format('d/m/Y') : '-' }}</td>
+                    {{-- LOKAL --}}
+                    <td class="text-right bg-emerald-50 border-l-2 border-gray-400">{{ $p->berat_paket ? number_format($p->berat_paket,3,',','.') : '-' }}</td>
+                    <td class="text-right bg-emerald-50">{{ $normal !== null ? number_format($normal, 2, ',', '.') : '-' }}</td>
+                    <td class="text-right bg-emerald-50">{{ $bulatSat !== null ? number_format($bulatSat, 0, ',', '.') : '-' }}</td>
+                    <td class="text-center bg-emerald-50">{{ $p->satuan_jual ?: ($isiHitung > 1 ? 'Paket' : 'Satuan') }}</td>
+                    {{-- PUBLISH --}}
+                    <td class="text-right bg-amber-50 border-l-2 border-gray-400">
                         Rp {{ $p->harga_jual ? number_format($p->harga_jual) : '-' }}
                         @php
                             $hp = $p->barisHargaTerakhir();
@@ -182,29 +206,20 @@
                             </span>
                         @endif
                     </td>
-                    <td class="text-right">
-                        @php $isiHitung = max(1, (int) ($p->isi ?: 1)); @endphp
-                        {{ $p->harga_jual ? 'Rp ' . number_format($p->harga_jual / $isiHitung, 0, ',', '.') : '-' }}
-                    </td>
-                    <td class="text-center">{{ $p->status }}</td>
-                    <td class="text-center">{{ $p->isi }}</td>
-                    <td class="text-center">
+                    <td class="text-center bg-amber-50">{{ $p->isi }}</td>
+                    <td class="text-center bg-amber-50 whitespace-nowrap">{{ $tglRilisJual ? $tglRilisJual->format('d/m/Y') : '-' }}</td>
+                    <td class="text-center border-l-2 border-gray-400">
                         <span class="px-3 py-1 rounded-full text-xs font-medium
                             {{ $p->role == 'jual' ? 'bg-green-100 text-green-700' :
                                ($p->role == 'tidak_dijual' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700') }}">
-                            {{ ucfirst($p->role ?? '') }}
+                            {{ ucfirst(str_replace('_', ' ', $p->role ?? '')) }}
                         </span>
                     </td>
-                    <td class="text-center">{{ $p->tanggal_rilis ? \Carbon\Carbon::parse($p->tanggal_rilis)->format('d/m/Y') : '-' }}</td>
-                    <td class="p-3 flex gap-2 justify-center">
-                        <form action="{{ route('products.destroy', $p->id) }}" method="POST" onsubmit="return confirm('Yakin hapus?')">
-                            @csrf @method('DELETE')
-                            <button class="bg-red-500 hover:bg-red-600 px-4 py-1 rounded text-white text-sm">Hapus</button>
-                        </form>
-                    </td>
+                    <td class="text-left text-xs whitespace-nowrap {{ $bt ? 'text-green-700' : 'text-amber-700' }}">{!! $ketRumus !!}</td>
+                    <td class="text-left text-xs whitespace-nowrap">{{ $bt?->supplier?->nama_supplier ?: ($p->barisBatchTerakhir?->batch?->supplier?->nama_supplier ?: '-') }}</td>
                 </tr>
                 @empty
-                <tr><td colspan="17" class="text-center p-8 text-gray-500">Belum ada data</td></tr>
+                <tr><td colspan="22" class="text-center p-8 text-gray-500">Belum ada data</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -218,92 +233,6 @@
     </div>
 </div>
 
-<!-- Modal Bulk Edit -->
-<div id="bulkEditModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[92vh] flex flex-col">
-        <div class="px-5 py-3 border-b shrink-0">
-            <h2 class="text-xl font-semibold">Edit Multi Produk</h2>
-            <p class="text-gray-600">Jumlah dipilih: <strong id="modalCount">0</strong></p>
-        </div>
-
-        <form action="{{ route('products.bulk-update') }}" method="POST" id="bulkForm" class="flex flex-col min-h-0 flex-1">
-            @csrf
-            <div id="selectedInputs"></div>
-
-            <div class="px-5 py-4 grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto">
-                <div>
-                    <label class="block text-sm font-medium mb-1">Kode</label>
-                    <input type="text" name="kode" id="input-kode" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Kategori</label>
-                    <input type="text" name="kategori" id="input-kategori" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Sub Kategori</label>
-                    <input type="text" name="sub_kategori" id="input-sub_kategori" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Label</label>
-                    <input type="text" name="label" id="input-label" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-100 disabled:cursor-not-allowed" placeholder="Kosongkan jika tidak diubah">
-                    <small id="hint-label" class="text-gray-500">Hanya bisa diubah satu per satu</small>
-                </div>
-                <div class="md:col-span-2">
-                    <label class="block text-sm font-medium mb-1">Nama Produk</label>
-                    <input type="text" name="name" id="input-name" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Jenis</label>
-                    <input type="text" name="jenis" id="input-jenis" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Satuan</label>
-                    <input type="text" name="satuan" id="input-satuan" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Harga Beli (Rp)</label>
-                    <input type="number" name="harga_beli" id="input-harga_beli" step="0.01" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Harga Jual (Rp)</label>
-                    <input type="number" name="harga_jual" id="input-harga_jual" step="0.01" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Harga Jual Satuan Publis (Rp)</label>
-                    <input type="text" id="input-satuan_publis" readonly class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-gray-100 text-gray-700" placeholder="Harga Jual ÷ Isi">
-                    <small class="text-gray-500">Otomatis dari Harga Jual ÷ Isi</small>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Isi</label>
-                    <input type="number" name="isi" id="input-isi" min="1" step="1" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Role</label>
-                    <select name="role" id="input-role" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                        <option value="">-- Tidak Diubah --</option>
-                        <option value="jual">Jual</option>
-                        <option value="tidak_dijual">Tidak Dijual</option>
-                        <option value="stock">Stock</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium mb-1">Status</label>
-                    <input type="text" name="status" id="input-status" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Kosongkan jika tidak diubah">
-                </div>
-                <div class="md:col-span-2">
-                    <label class="block text-sm font-medium mb-1">Tanggal Rilis</label>
-                    <input type="date" name="tanggal_rilis" id="input-tanggal_rilis" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                    <small class="text-gray-500">Kosongkan jika tidak diubah</small>
-                </div>
-            </div>
-
-            <div class="px-5 py-3 border-t flex gap-3 shrink-0">
-                <button type="button" onclick="closeBulkModal()" class="flex-1 bg-gray-500 text-white py-2 rounded-xl">Batal</button>
-                <button type="submit" onclick="return confirm('Simpan perubahan untuk produk terpilih?')" class="flex-1 bg-yellow-600 text-white py-2 rounded-xl font-medium">Simpan Perubahan</button>
-            </div>
-        </form>
-    </div>
-</div>
 
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
@@ -356,91 +285,66 @@ $(document).ready(function () {
         form.submit();
     });
 });
+</script>
+<script>
+(function () {
+    // idx = posisi kolom di baris data (0-21); grup menyembunyikan beberapa kolom sekaligus
+    const KOLOM = [
+        { k: 'no', n: 'No', i: [0] }, { k: 'jenis', n: 'Jenis', i: [1] }, { k: 'kategori', n: 'Kategori', i: [2] },
+        { k: 'sub', n: 'Sub Kategori', i: [3] }, { k: 'label', n: 'Label', i: [4] }, { k: 'sku', n: 'SKU', i: [5] },
+        { k: 'nama', n: 'Nama Produk', i: [6] },
+        { k: 'supplier_harga', n: 'Nilai Harga (Supplier)', i: [7, 8, 9, 10, 11] },
+        { k: 'lokal', n: 'Nilai Harga (biMBA-AIUEO) - Lokal', i: [12, 13, 14, 15] },
+        { k: 'publish', n: 'Publish', i: [16, 17, 18] },
+        { k: 'role', n: 'Role', i: [19] }, { k: 'rumus', n: 'Keterangan (rumus)', i: [20] }, { k: 'supplier', n: 'Supplier', i: [21] },
+    ];
+    const KUNCI = 'rekapProdukKolomTersembunyi';
+    const tabel = document.getElementById('tabelRekap');
+    if (!tabel) return;
+    let sembunyi = [];
+    try { sembunyi = JSON.parse(localStorage.getItem(KUNCI) || '[]'); } catch (e) { sembunyi = []; }
 
-document.addEventListener('DOMContentLoaded', function () {
-    const checkAll = document.getElementById('checkAll');
-    const checkboxes = document.querySelectorAll('.product-checkbox');
-    const btnEditMulti = document.getElementById('btnEditMulti');
+    const POS_BARIS1 = [0, 1, 2, 3, 4, 5, 6, 7, 12, 16, 19, 20, 21]; // th baris 1 -> kolom pertama yang diwakilinya
 
-    function updateButton() {
-        const selectedCount = document.querySelectorAll('.product-checkbox:checked').length;
-        btnEditMulti.classList.toggle('hidden', selectedCount === 0);
-        document.getElementById('selectedCount').textContent = selectedCount;
+    function terapkan() {
+        const tersembunyi = new Set();
+        KOLOM.forEach(c => { if (sembunyi.includes(c.k)) c.i.forEach(i => tersembunyi.add(i)); });
+        const baris = tabel.querySelectorAll('thead tr');
+        if (baris[0]) Array.from(baris[0].children).forEach((th, p) => { th.style.display = tersembunyi.has(POS_BARIS1[p]) ? 'none' : ''; });
+        if (baris[1]) Array.from(baris[1].children).forEach((th, p) => { th.style.display = tersembunyi.has(7 + p) ? 'none' : ''; });
+        tabel.querySelectorAll('tbody tr').forEach(tr => {
+            if (tr.children.length < 22) return;
+            Array.from(tr.children).forEach((td, i) => { td.style.display = tersembunyi.has(i) ? 'none' : ''; });
+        });
+        document.getElementById('jmlKolom').textContent = sembunyi.length ? '(' + (KOLOM.length - sembunyi.length) + '/' + KOLOM.length + ')' : '';
+        try { localStorage.setItem(KUNCI, JSON.stringify(sembunyi)); } catch (e) {}
     }
 
-    checkAll.addEventListener('change', () => {
-        checkboxes.forEach(cb => cb.checked = checkAll.checked);
-        updateButton();
+    const daftar = document.getElementById('daftarKolom');
+    KOLOM.forEach(c => {
+        const lb = document.createElement('label');
+        lb.className = 'flex items-center gap-2 cursor-pointer';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.className = 'w-4 h-4'; cb.dataset.k = c.k; cb.checked = !sembunyi.includes(c.k);
+        cb.addEventListener('change', () => {
+            sembunyi = cb.checked ? sembunyi.filter(x => x !== c.k) : sembunyi.concat(c.k);
+            terapkan();
+        });
+        lb.appendChild(cb); lb.appendChild(document.createTextNode(c.n));
+        daftar.appendChild(lb);
     });
 
-    checkboxes.forEach(cb => cb.addEventListener('change', updateButton));
-});
-
-function getSameValue(selected, attr) {
-    const values = Array.from(selected).map(cb => cb.dataset[attr] || '');
-    const first = values[0];
-    return values.every(v => v === first) ? first : '';
-}
-
-function showBulkEditModal() {
-    const selected = document.querySelectorAll('.product-checkbox:checked');
-    if (selected.length === 0) return;
-
-    document.getElementById('bulkForm').reset();
-
-    const container = document.getElementById('selectedInputs');
-    container.innerHTML = '';
-
-    selected.forEach(cb => {
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = 'selected_products[]';
-        input.value = cb.value;
-        container.appendChild(input);
+    const panel = document.getElementById('panelKolom');
+    document.getElementById('btnKolom').addEventListener('click', () => panel.classList.toggle('hidden'));
+    document.getElementById('kolomTutup').addEventListener('click', () => panel.classList.add('hidden'));
+    document.getElementById('kolomSemua').addEventListener('click', () => {
+        sembunyi = [];
+        daftar.querySelectorAll('input').forEach(cb => { cb.checked = true; });
+        terapkan();
     });
+    document.addEventListener('click', e => { if (!panel.contains(e.target) && !document.getElementById('btnKolom').contains(e.target)) panel.classList.add('hidden'); });
 
-    // Isi data lama
-    document.getElementById('input-kode').value = getSameValue(selected, 'kode');
-
-    // Label = kunci unik produk: hanya bisa diedit bila 1 produk dipilih
-    const labelEl = document.getElementById('input-label');
-    const satuProduk = selected.length === 1;
-    labelEl.disabled = !satuProduk;
-    labelEl.value = satuProduk ? getSameValue(selected, 'label') : '';
-    labelEl.placeholder = satuProduk ? 'Kosongkan jika tidak diubah' : 'Pilih 1 produk untuk mengubah label';
-    document.getElementById('input-kategori').value = getSameValue(selected, 'kategori');
-    document.getElementById('input-sub_kategori').value = getSameValue(selected, 'subKategori');
-    document.getElementById('input-name').value = getSameValue(selected, 'name');
-    document.getElementById('input-jenis').value = getSameValue(selected, 'jenis');
-    document.getElementById('input-satuan').value = getSameValue(selected, 'satuan');
-    document.getElementById('input-harga_beli').value = getSameValue(selected, 'hargaBeli');
-    document.getElementById('input-harga_jual').value = getSameValue(selected, 'hargaJual');
-    document.getElementById('input-isi').value = getSameValue(selected, 'isi');
-    document.getElementById('input-status').value = getSameValue(selected, 'status');
-    document.getElementById('input-tanggal_rilis').value = getSameValue(selected, 'tanggalRilis');
-
-    const roleValue = getSameValue(selected, 'role');
-    document.getElementById('input-role').value = roleValue || '';
-
-    document.getElementById('modalCount').textContent = selected.length;
-    hitungSatuanPublis();
-    document.getElementById('bulkEditModal').classList.remove('hidden');
-}
-
-function hitungSatuanPublis() {
-    const jual = parseFloat(document.getElementById('input-harga_jual').value);
-    const isi  = Math.max(1, parseInt(document.getElementById('input-isi').value, 10) || 1);
-    const el   = document.getElementById('input-satuan_publis');
-    el.value = isNaN(jual) ? '' : Math.round(jual / isi).toLocaleString('id-ID');
-}
-document.addEventListener('DOMContentLoaded', function () {
-    ['input-harga_jual', 'input-isi'].forEach(function (id) {
-        document.getElementById(id).addEventListener('input', hitungSatuanPublis);
-    });
-});
-
-function closeBulkModal() {
-    document.getElementById('bulkEditModal').classList.add('hidden');
-}
+    terapkan();
+})();
 </script>
 @endsection

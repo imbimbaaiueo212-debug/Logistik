@@ -1,5 +1,19 @@
 @extends('layouts.panel')
 
+@push('styles')
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<style>
+    .select2-container { z-index: 9999; }
+    .select2-container .select2-selection--single { height: 42px; border: 1px solid #d1d5db; border-radius: .375rem; }
+    .select2-container--default .select2-selection--single .select2-selection__rendered { line-height: 40px; padding-left: 12px; }
+    .select2-container--default .select2-selection--single .select2-selection__arrow { height: 40px; }
+    .select2-dropdown { border-radius: .5rem; border: 1px solid #d1d5db; overflow: hidden; }
+    .select2-container--default .select2-results__option--highlighted[aria-selected] { background: #162749; }
+    .select2-results__options { max-height: 320px; }
+</style>
+@endpush
+
+
 @section('title', 'Buat Quotation')
 
 @section('content')
@@ -77,7 +91,24 @@
 
 </div>
 
+@php
+    // Harga per produk per supplier, dihitung di sini (tanpa bergantung pada /get-products):
+    // harga khusus supplier kalau > 0, kalau tidak ikut Harga Beli di Master Produk.
+    $petaProduk = [];
+    foreach ($suppliers as $s) {
+        $petaProduk[$s->id] = [];
+        foreach ($s->products as $p) {
+            $khusus = (float) ($p->pivot->price ?? 0);
+            $petaProduk[$s->id][] = [
+                'id'    => $p->id,
+                'name'  => $p->name,
+                'price' => $khusus > 0 ? $khusus : (float) $p->harga_beli,
+            ];
+        }
+    }
+@endphp
 <script>
+const petaProduk = @json($petaProduk);
 let products = [];
 
 // =========================
@@ -94,21 +125,14 @@ document.getElementById('supplier').addEventListener('change', function () {
         return;
     }
 
-    fetch('/get-products/' + supplierId)
-        .then(res => res.json())
-        .then(data => {
+    products = (petaProduk[supplierId] || []).map(p => ({
+        id: p.id,
+        name: p.name,
+        price: Number(p.price) || 0
+    }));
 
-            // FIX: ambil dari pivot
-            products = data.map(p => ({
-                id: p.id,
-                name: p.name,
-                price: p.price ?? (p.pivot ? p.pivot.price : 0)
-            }));
-
-            document.querySelector('#items-table tbody').innerHTML = '';
-            updateGrandTotal();
-        })
-        .catch(err => console.error(err));
+    document.querySelector('#items-table tbody').innerHTML = '';
+    updateGrandTotal();
 });
 
 
@@ -124,7 +148,7 @@ function addRow() {
 
     let index = Date.now();
 
-    let options = products.map(p => `
+    let options = '<option></option>' + products.map(p => `
         <option value="${p.id}" data-price="${p.price}">
             ${p.name}
         </option>
@@ -158,6 +182,18 @@ function addRow() {
 
     setPrice(lastRow);
     calculateRow(lastRow);
+
+    // dropdown produk bisa dicari (Select2)
+    if (window.jQuery && jQuery.fn.select2) {
+        let $sel = jQuery(lastRow.querySelector('.product'));
+        $sel.select2({ placeholder: 'Cari produk...', width: '100%', dropdownParent: jQuery(document.body) })
+            .on('select2:select', function () {
+                setPrice(lastRow);
+                calculateRow(lastRow);
+                
+            });
+        $sel.select2('open');
+    }
 }
 
 
@@ -242,3 +278,15 @@ function updateGrandTotal() {
 </script>
 
 @endsection
+
+@push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.6.0/dist/jquery.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script>
+// Kolom pencarian langsung aktif saat dropdown dibuka
+jQuery(document).on('select2:open', function () {
+    var f = document.querySelector('.select2-container--open .select2-search__field');
+    if (f) { f.focus(); }
+});
+</script>
+@endpush

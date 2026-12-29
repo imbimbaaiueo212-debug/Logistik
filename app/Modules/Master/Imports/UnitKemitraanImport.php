@@ -325,6 +325,16 @@ class UnitKemitraanImport implements
                 $noCab = UnitKemitraan::padNoCab(preg_replace('/[^0-9]/', '', $noCab));
             }
 
+            // No Cab bertitik (mis. 1805.1) tidak boleh kehilangan titiknya. Excel membacanya sebagai
+            // angka sehingga "1805.1" menjadi 18051. Kolom "No Cab BiMBA Unit" (mis. "1805.1 - Kalibata Utara")
+            // menyimpan nilai yang benar, maka bila angkanya sama dipakai nilai bertitik itu.
+            $nbuRaw = $this->clean($row[87] ?? null);
+            if ($nbuRaw !== null && preg_match('/^\s*(\d+(?:\.\d+)+)\s*-/', $nbuRaw, $mm)) {
+                if ($noCab !== null && ltrim(preg_replace('/\D/', '', $mm[1]), '0') === ltrim(preg_replace('/\D/', '', (string) $noCab), '0')) {
+                    $noCab = $mm[1];
+                }
+            }
+
             // Skip baris template / kosong
             // Hanya baris template (berisi *) dan baris benar-benar kosong yang dilewati.
             // Baris dengan no_cab kosong ("-") tetap diimport (no_cab = NULL).

@@ -201,6 +201,17 @@
         </div>
     @endif
 
+    <div id="sync-panel" class="hidden mb-4 p-4 rounded-xl border border-purple-200 bg-purple-50 text-sm text-gray-700">
+        <div class="font-semibold text-purple-700 mb-1" id="sync-judul">Sync Data Logistik</div>
+        <div id="sync-status" class="mb-2"></div>
+        <div class="w-full h-2 bg-purple-100 rounded overflow-hidden mb-2"><div id="sync-bar" class="h-2 bg-purple-600" style="width:0%"></div></div>
+        <div id="sync-hasil" class="text-xs leading-relaxed"></div>
+        <div class="mt-3 flex gap-2">
+            <button type="button" id="sync-ulang" class="hidden px-3 py-1 rounded bg-purple-600 text-white text-xs">Lanjutkan</button>
+            <button type="button" id="sync-tutup" class="hidden px-3 py-1 rounded bg-gray-200 text-gray-700 text-xs">Tutup &amp; muat ulang halaman</button>
+        </div>
+    </div>
+
     @if(session('error'))
         <div class="mb-6 bg-red-50 border border-red-200 text-red-800 px-5 py-4 rounded-2xl">
             {!! session('error') !!}
@@ -251,24 +262,11 @@
 
                         {{-- KIRI: NAVIGASI --}}
                         <div class="flex items-center gap-3 flex-wrap">
-                            <form action="{{ route('order.logistik-aktif.sync-lg') }}"
-                                    method="POST"
-                                    onsubmit="return confirm('Yakin ingin melakukan Sync LG Aktif + Casdana?')">
-                                @csrf
-                                <button type="submit" class="btn-action btn-sync">
-                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
-                                    <span>Sync LG Aktif + Casdana</span>
-                                </button>
-                            </form>
-                            <form action="{{ route('order.logistik-pasif.sync-lg') }}"
-                                    method="POST"
-                                    onsubmit="return confirm('Yakin ingin melakukan Sync LG Pasif + Casdana?')">
-                                @csrf
-                                <button type="submit" class="btn-action btn-sync">
-                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
-                                    <span>Sync LG Pasif + Casdana</span>
-                                </button>
-                            </form>
+                            {{-- Sync dijalankan per batch lewat AJAX (tidak kena Request Timeout) --}}
+                            <button type="button" id="btn-sync-logistik" class="btn-action btn-sync">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+                                <span>Sync Data</span>
+                            </button>
                         </div>
                         {{-- KANAN: REKAP --}}
                         @if($vendor !== '')
@@ -399,6 +397,17 @@
                 </select>
             </div>
 
+            {{-- Status Sync --}}
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Status Sync</label>
+                <select name="status_sync" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm">
+                    <option value="">Semua</option>
+                    @foreach(['proses' => 'Processing', 'selesai' => 'Completed', 'menunggu_admin' => 'Menunggu Admin', 'menunggu' => 'Menunggu', 'batal' => 'Cancelled'] as $v => $lb)
+                        <option value="{{ $v }}" {{ request('status_sync') === $v ? 'selected' : '' }}>{{ $lb }}</option>
+                    @endforeach
+                </select>
+            </div>
+
             {{-- Dari Tanggal --}}
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Dari Tanggal</label>
@@ -471,6 +480,8 @@
         </form>
     </div>
 
+    @include('order::penjualan._status_sync_toolbar')
+
     <!-- Tabel Data -->
     <div class="bg-white rounded-3xl shadow overflow-x-auto">
         <table class="w-full text-sm">
@@ -496,7 +507,9 @@
                     <th class="text-right px-4 py-3">Order Total</th>
                     <th class="text-right px-4 py-3">Payment Channel</th>
                     <th class="text-left px-4 py-3">Status Bayar</th>
-                    <th class="text-left px-4 py-3">Status biMBAShop</th>
+                    <th class="text-left px-4 py-3">Status biMBA Shop</th>
+                    <th class="text-left px-4 py-3">Status Kasdana</th>
+                    <th class="text-left px-4 py-3">Status Sync</th>
                     <th class="text-center px-4 py-3">Tanggal Proses</th>
                     <th class="text-center px-4 py-3">Aksi</th>
                 </tr>
@@ -645,18 +658,7 @@
                             </span>
                         @endif
                     </td>
-                    <td class="px-4 py-3">
-                        @php $statusPesan = $item->status_pesan ?? null; @endphp
-                        @if($statusPesan)
-                            <span class="inline-block px-3 py-1 rounded-xl text-sm font-semibold
-                                {{ in_array(strtolower($statusPesan), ['completed','success','paid','settled']) ? 'bg-emerald-100 text-emerald-700' :
-                                (in_array(strtolower($statusPesan), ['cancelled','failed']) ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700') }}">
-                                {{ $statusPesan }}
-                            </span>
-                        @else
-                            <span class="text-gray-400">-</span>
-                        @endif
-                    </td>
+                    @include('order::penjualan._status_sync_cells', ['item' => $item])
                     <td class="px-4 py-3 text-center">
                         @if($isProcessed && $item->processed_at)
                             <span class="inline-block bg-emerald-100 text-emerald-700 px-3 py-1 rounded-xl text-sm font-medium whitespace-nowrap">
@@ -688,7 +690,7 @@
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="25" class="text-center py-16 text-gray-500">
+                    <td colspan="27" class="text-center py-16 text-gray-500">
                         Belum ada data Logistik.<br>
                         Silakan klik tombol <strong>Sync</strong> di atas.
                     </td>
@@ -755,6 +757,85 @@
 {{-- Kalau layouts.panel sudah memuat jQuery, hapus baris berikut agar tidak dobel --}}
 <script src="https://cdn.jsdelivr.net/npm/jquery@3.6.0/dist/jquery.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
+<script>
+(function () {
+    const URL_BATCH = "{{ route('penjualan.logistik.sync-batch') }}";
+    const CSRF = "{{ csrf_token() }}";
+    const btn = document.getElementById('btn-sync-logistik');
+    if (!btn) return;
+    const panel = document.getElementById('sync-panel'), elStatus = document.getElementById('sync-status'),
+          elBar = document.getElementById('sync-bar'), elHasil = document.getElementById('sync-hasil'),
+          btnUlang = document.getElementById('sync-ulang'), btnTutup = document.getElementById('sync-tutup');
+    const n = v => (v || 0).toLocaleString('id-ID');
+    let keadaan = null;
+
+    function sub() { return { total: 0, masuk: 0, sudah_ada: 0, tanpa_casdana: 0, belum_lengkap: 0, skip_casdana: 0, skip_status: 0, unit_diperbarui: 0, dipindah: 0, error: 0, contoh: [], contoh_error: [] }; }
+    function baru() { return { langkah: 'aktif', setelah: null, aktif: sub(), pasif: sub(), batch: 0 }; }
+    async function kirim(langkah, setelah) {
+        for (let coba = 1; ; coba++) {
+            try {
+                const r = await fetch(URL_BATCH, { method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': CSRF, 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: JSON.stringify({ langkah, setelah }) });
+                if ([502, 503, 504].includes(r.status) && coba < 4) { await new Promise(res => setTimeout(res, 3000 * coba)); continue; }
+                let j = null; try { j = await r.json(); } catch (e) {}
+                if (!r.ok || !j || j.ok === false) throw new Error((j && j.pesan) ? j.pesan : ('HTTP ' + r.status));
+                return j;
+            } catch (e) {
+                if (coba < 3 && !(e.message || '').startsWith('HTTP 4')) { await new Promise(res => setTimeout(res, 3000 * coba)); continue; }
+                throw e;
+            }
+        }
+    }
+    function baris(judul, x) {
+        return '<b>' + judul + '</b>: order dicek ' + n(x.total) + ', masuk <b>' + n(x.masuk) + '</b>, sudah ada ' + n(x.sudah_ada) +
+            (x.unit_diperbarui ? ', unit diperbarui ' + n(x.unit_diperbarui) : '') +
+            (x.dipindah ? ', dialihkan ' + n(x.dipindah) : '') +
+            (x.tanpa_casdana ? ', tanpa Casdana ' + n(x.tanpa_casdana) : '') +
+            (x.belum_lengkap ? ', belum lengkap ' + n(x.belum_lengkap) : '') +
+            (x.error ? ', <span class="text-red-600">error ' + n(x.error) + '</span>' : '');
+    }
+    function tampil() {
+        const k = keadaan;
+        let h = baris('Logistik Vendor Aktif', k.aktif) + '<br>' + baris('Logistik Vendor Pasif', k.pasif);
+        const err = k.aktif.contoh_error.concat(k.pasif.contoh_error).slice(0, 3);
+        if (err.length) h += '<br><span class="text-red-600">' + err.join('<br>') + '</span>';
+        elHasil.innerHTML = h;
+    }
+    function tambah(dst, src) {
+        ['total', 'masuk', 'sudah_ada', 'tanpa_casdana', 'belum_lengkap', 'skip_casdana', 'skip_status', 'unit_diperbarui', 'dipindah', 'error'].forEach(f => { if (src[f] !== undefined) dst[f] = (dst[f] || 0) + src[f]; });
+        if (src.contoh) dst.contoh = (dst.contoh || []).concat(src.contoh).slice(0, 10);
+        if (src.contoh_error) dst.contoh_error = (dst.contoh_error || []).concat(src.contoh_error).slice(0, 5);
+    }
+    async function jalan() {
+        btnUlang.classList.add('hidden'); btnTutup.classList.add('hidden'); btn.disabled = true;
+        try {
+            while (keadaan.langkah === 'aktif' || keadaan.langkah === 'pasif') {
+                const k = keadaan;
+                k.batch++;
+                elStatus.textContent = (k.langkah === 'aktif' ? 'Sync Logistik Vendor Aktif' : 'Sync Logistik Vendor Pasif') + ' — batch ke-' + k.batch + '…';
+                const j = await kirim(k.langkah, k.setelah);
+                tambah(k[k.langkah], j);
+                tampil();
+                elBar.style.width = (k.langkah === 'aktif' ? 5 : 50) + Math.min(45, k.batch % 45) + '%';
+                if (j.selesai) { k.langkah = k.langkah === 'aktif' ? 'pasif' : 'selesai'; k.setelah = null; k.batch = 0; } else { k.setelah = j.terakhir; }
+            }
+            elBar.style.width = '100%'; elStatus.innerHTML = '<span class="text-green-700 font-semibold">✅ Sync selesai.</span>';
+            btnTutup.classList.remove('hidden');
+        } catch (e) {
+            elStatus.innerHTML = '<span class="text-red-600 font-semibold">❌ Berhenti: ' + (e.message || e) + '</span> — data yang sudah masuk tetap tersimpan. Klik Lanjutkan untuk meneruskan dari batch terakhir.';
+            btnUlang.classList.remove('hidden');
+        } finally { btn.disabled = false; }
+    }
+    btn.addEventListener('click', function () {
+        if (!confirm('Yakin ingin Sync Data Logistik (Vendor Aktif + Vendor Pasif + Casdana)?\nProses berjalan per batch; jangan tutup halaman sampai selesai.')) return;
+        keadaan = baru(); panel.classList.remove('hidden'); elBar.style.width = '2%'; elHasil.innerHTML = ''; jalan();
+    });
+    btnUlang.addEventListener('click', jalan);
+    btnTutup.addEventListener('click', () => location.reload());
+})();
+</script>
 
 <script>
     const currentRoute = "{{ Route::currentRouteName() }}";
@@ -1188,4 +1269,5 @@
         }
     });
 </script>
+@include('order::penjualan._status_sync_script')
 @endpush

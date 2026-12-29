@@ -36,7 +36,7 @@
             @if($batch->isMenunggu())
                 <div class="text-amber-700">Menunggu ACC Beli dulu di menu Penyesuaian Harga &rarr; Beli. Harga di Master Product belum berubah.</div>
             @elseif($batch->isMenungguJual())
-                <div class="text-blue-700">ACC Beli sudah selesai. Harga di Master Product <b>belum berubah</b> sampai ACC Jual di bawah.</div>
+                <div class="text-blue-700">ACC Beli sudah selesai: harga beli sudah masuk ke Master Product. Harga jual <b>belum berubah</b> sampai ACC Jual di bawah.</div>
             @endif
             @include('master::penyesuaian_harga._bukti_acc')
         </div>
@@ -123,7 +123,7 @@
                 <input type="text" name="catatan" placeholder="Catatan (opsional)" maxlength="500" class="{{ $inp }}">
                 <button class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">ACC Jual &amp; Publikasikan (<span id="jmlDipilih">0</span> dipilih)</button>
             </form>
-            <form method="POST" action="{{ route('penyesuaian-harga-jual.tolak', $batch->id) }}" onsubmit="return confirm('Tolak import ini? Harga di Master Product tidak akan berubah.')" class="flex flex-wrap items-center gap-2">
+            <form method="POST" action="{{ route('penyesuaian-harga-jual.tolak', $batch->id) }}" onsubmit="return confirm('Tolak ACC Jual? Harga jual tetap harga lama; harga beli yang sudah di-ACC Beli tetap berlaku.')" class="flex flex-wrap items-center gap-2">
                 @csrf
                 <input type="text" name="catatan" placeholder="Alasan penolakan" required minlength="5" maxlength="500" class="{{ $inp }}">
                 <button class="bg-red-600 text-white px-4 py-2 rounded-xl text-sm">Tolak</button>

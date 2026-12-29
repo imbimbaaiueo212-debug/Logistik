@@ -45,6 +45,9 @@
     </div>
 
     <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#162749] text-white text-sm font-semibold hover:bg-[#1D3361]">Terapkan</button>
+    @if($report)
+        <a href="{{ route('kalender.report-angka-cetak.pdf', request()->query() ?: ['edisi' => $selectedEdisi]) }}" target="_blank" class="px-5 py-2.5 rounded-xl bg-[#E85D2A] text-white text-sm font-semibold hover:opacity-90">Unduh PDF</a>
+    @endif
 </form>
 
 @if(!$report)

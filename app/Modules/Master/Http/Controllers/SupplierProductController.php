@@ -18,7 +18,21 @@ class SupplierProductController extends Controller
         $suppliers = Supplier::with('products')->latest()->get();
         $products = Product::orderBy('name')->get();   // sesuaikan dengan nama kolom di tabel products
 
-        return view('master::supplier_product.index', compact('suppliers', 'products'));
+        $catatan = [];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('product_supplier', 'catatan')) {
+            foreach (\DB::table('product_supplier')->whereNotNull('catatan')->where('catatan', '!=', '')->get(['supplier_id', 'product_id', 'catatan']) as $c) {
+                $catatan[$c->supplier_id . '-' . $c->product_id] = $c->catatan;
+            }
+        }
+
+        // Dari menu samping (Suplier > Produk Supplier > nama supplier): tampilkan satu supplier saja.
+        $filterId = (int) request('supplier', 0);
+        $daftar = $filterId ? $suppliers->where('id', $filterId)->values() : $suppliers;
+
+        // id Item per produk (untuk tombol Edit produk: koreksi nama/data)
+        $itemIds = \App\Modules\Master\Models\Item::whereNotNull('product_id')->pluck('id', 'product_id')->all();
+
+        return view('master::supplier_product.index', compact('suppliers', 'products', 'catatan', 'daftar', 'filterId', 'itemIds'));
     }
 
     /**
@@ -29,15 +43,15 @@ class SupplierProductController extends Controller
         $request->validate([
             'supplier_id' => 'required|exists:suppliers,id',
             'product_id'  => 'required|exists:products,id',
-            'price'       => 'required|numeric|min:0',
+            'price'       => 'nullable|numeric|min:0',
         ]);
 
         $supplier = Supplier::findOrFail($request->supplier_id);
 
-        // Tambahkan atau update harga jika sudah ada
+        // Harga khusus supplier: 0/kosong = ikut Harga Beli produk
         $supplier->products()->syncWithoutDetaching([
             $request->product_id => [
-                'price' => $request->price
+                'price' => (float) ($request->price ?? 0)
             ]
         ]);
 
@@ -50,16 +64,93 @@ class SupplierProductController extends Controller
     public function update(Request $request, $supplierId, $productId)
     {
         $request->validate([
-            'price' => 'required|numeric|min:0',
+            'price' => 'nullable|numeric|min:0',
         ]);
 
         $supplier = Supplier::findOrFail($supplierId);
 
         $supplier->products()->updateExistingPivot($productId, [
-            'price' => $request->price
+            'price' => (float) ($request->price ?? 0)
         ]);
 
-        return back()->with('success', 'Harga berhasil diperbarui');
+        return redirect()->route('supplier-product.index', ['supplier' => $supplierId])->with('success', 'Harga supplier diperbarui');
+    }
+
+    /**
+     * Isi relasi supplier - produk otomatis dari data Penerimaan Barang:
+     * setiap (supplier, label) yang pernah diterima dihubungkan ke produk Master dengan label itu.
+     * Relasi & harga khusus yang sudah ada tidak diubah.
+     */
+    public function dariPenerimaan()
+    {
+        $suppliers = Supplier::all();
+        $adaCatatan = \Illuminate\Support\Facades\Schema::hasColumn('product_supplier', 'catatan');
+        $dp = $suppliers->first(fn ($s) => strtoupper($s->kode_supplier) === 'DP');
+
+        // Kembalikan [supplier, asal]: asal terisi bila nama tidak dikenali dan dimasukkan ke Divisi Pembelian
+        $cocok = function (?string $nama) use ($suppliers, $dp) {
+            $n = mb_strtolower(trim((string) $nama));
+            if ($n === '') return [null, null];
+            foreach ($suppliers as $s) {
+                if (mb_strtolower(trim($s->nama_supplier)) === $n) return [$s, null];
+            }
+            $kode = null;
+            if (str_contains($n, 'bej')) $kode = 'BEJ';
+            elseif (str_contains($n, 'divisi')) $kode = 'DP';
+            elseif (str_contains($n, 'mba') || str_contains($n, 'mitra') || str_contains($n, 'menuju')) $kode = 'MBA';
+            if ($kode) return [$suppliers->first(fn ($s) => strtoupper($s->kode_supplier) === $kode), null];
+
+            // tidak dikenali (mis. Kantor / Gudang) -> Divisi Pembelian, nama asalnya jadi catatan
+            return $dp ? [$dp, trim((string) $nama)] : [null, null];
+        };
+
+        $baris = \DB::table('penerimaan_barang')
+            ->where(function ($q) { $q->whereNull('batal')->orWhere('batal', false); })
+            ->whereNotNull('label')->where('label', '!=', '')
+            ->select('supplier', 'label')->distinct()->get();
+
+        $produkPerLabel = Product::whereNotNull('label')->get(['id', 'label'])->groupBy('label');
+
+        $baru = 0; $kePD = 0; $tanpaSupplier = []; $tanpaProduk = []; $catat = [];
+        foreach ($baris as $r) {
+            [$sup, $asal] = $cocok($r->supplier);
+            if (! $sup) { $tanpaSupplier[$r->supplier ?? '(kosong)'] = true; continue; }
+            $prods = $produkPerLabel[$r->label] ?? null;
+            if (! $prods) { $tanpaProduk[$r->label] = true; continue; }
+            foreach ($prods as $p) {
+                if ($asal !== null) { $catat[$sup->id . '-' . $p->id][$asal] = true; }
+                if (! $sup->products()->where('products.id', $p->id)->exists()) {
+                    $sup->products()->attach($p->id, ['price' => 0]);
+                    $baru++;
+                    if ($asal !== null) $kePD++;
+                }
+            }
+        }
+
+        // simpan catatan asal (digabung dengan catatan yang sudah ada)
+        if ($adaCatatan) {
+            foreach ($catat as $kunci => $set) {
+                [$sid, $pid] = explode('-', $kunci);
+                $lama = (string) \DB::table('product_supplier')->where('supplier_id', $sid)->where('product_id', $pid)->value('catatan');
+                $gabung = array_filter(array_map('trim', explode(',', $lama)));
+                foreach (array_keys($set) as $a) {
+                    if (! in_array($a, $gabung, true)) $gabung[] = $a;
+                }
+                \DB::table('product_supplier')->where('supplier_id', $sid)->where('product_id', $pid)
+                    ->update(['catatan' => mb_substr(implode(', ', $gabung), 0, 500)]);
+            }
+        }
+
+        $pesan = "$baru relasi supplier-produk ditambahkan dari data Penerimaan.";
+        if ($catat) {
+            $pesan .= $adaCatatan
+                ? ' Penerimaan dari kantor/gudang dimasukkan ke Divisi Pembelian dengan catatan asalnya.'
+                : ' Penerimaan dari kantor/gudang dimasukkan ke Divisi Pembelian, tetapi catatan asal belum bisa disimpan (jalankan php artisan migrate).';
+        }
+        if ($tanpaProduk) $pesan .= ' Label belum ada di Master Produk: ' . implode(', ', array_slice(array_keys($tanpaProduk), 0, 40)) . (count($tanpaProduk) > 40 ? ', ...' : '') . '.';
+        if ($tanpaSupplier) $pesan .= ' Supplier tidak dikenali: ' . implode(', ', array_keys($tanpaSupplier)) . '.';
+
+        return redirect()->route('supplier-product.index')->with('success', $pesan);
     }
 
     /**

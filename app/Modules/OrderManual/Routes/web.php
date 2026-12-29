@@ -10,6 +10,10 @@ use App\Modules\OrderManual\Http\Controllers\Modul\ManualModulSyncController;
 use App\Modules\OrderManual\Http\Controllers\OrderManualController;
 use App\Modules\OrderManual\Http\Controllers\Sertifikat\ManualSertifikatOrderController;
 use App\Modules\OrderManual\Http\Controllers\Sertifikat\ManualSertifikatRealisasiController;
+use App\Modules\OrderManual\Http\Controllers\Modul\ManualPasifImportController;
+use App\Modules\OrderManual\Http\Controllers\Modul\TandaTerimaPasifController;
+use App\Modules\OrderManual\Http\Controllers\Modul\RekapUnitAktifController;
+
 
     // DATA ORDER MANUAL
     Route::get('/order-manual', [OrderManualController::class, 'index'])
@@ -27,9 +31,25 @@ Route::prefix('order-manual-modul')
         Route::post('/manual', [ManualModulOrderController::class, 'manualStore'])->name('manual.store');
         Route::get('/manual/{id}/edit', [ManualModulOrderController::class, 'manualEdit'])->name('manual.edit');
         Route::put('/manual/{id}', [ManualModulOrderController::class, 'manualUpdate'])->name('manual.update');
-
+        Route::post('/manual/{id}/pic', [ManualModulOrderController::class, 'simpanPic'])->name('manual.pic');
+        Route::post('/manual/{id}/sku-dicopy', [ManualModulOrderController::class, 'tandaiSkuDicopy'])->name('manual.sku-dicopy');
+        
         Route::post('/manual/sync-bimbashop-casdana', [ManualModulSyncController::class, 'runSyncModul'])
             ->name('manual.sync');
+        
+        Route::get('rekap-unit-aktif', [RekapUnitAktifController::class, 'index'])->name('rekap-unit-aktif');
+
+        // Tanda Terima Pasif (Kaos, KPK, ATK, BCABS.01/02, TasMBA)
+        Route::get('tanda-terima', [TandaTerimaPasifController::class, 'index'])->name('tanda-terima');
+    Route::get('tanda-terima/cetak', [TandaTerimaPasifController::class, 'cetak'])->name('tanda-terima.cetak');    
+        // Import Memo Pasif (Modul Pasif + Kaos & ATK -> satu order per unit)
+        Route::get('/import-pasif', [ManualPasifImportController::class, 'index'])->name('import-pasif');
+        Route::post('/import-pasif/upload', [ManualPasifImportController::class, 'upload'])->name('import-pasif.upload');
+        Route::get('/import-pasif/pratinjau', [ManualPasifImportController::class, 'pratinjau'])->name('import-pasif.pratinjau');
+        Route::post('/import-pasif/simpan', [ManualPasifImportController::class, 'simpan'])->name('import-pasif.simpan');
+        Route::post('/import-pasif/cocokkan-shop', [ManualPasifImportController::class, 'cocokkanShop'])->name('import-pasif.cocokkan');
+        Route::get('/import-pasif/{id}/berkas', [ManualPasifImportController::class, 'berkas'])->name('import-pasif.berkas');
+        Route::delete('/import-pasif/{id}', [ManualPasifImportController::class, 'hapus'])->name('import-pasif.hapus');
 
         Route::get('/manual/filtered-ids', [ManualModulOrderController::class, 'getFilteredIds'])->name('manual.filtered-ids');
         Route::post('/manual/get-modal-data', [ManualModulOrderController::class, 'getModalData'])->name('manual.get-modal-data');

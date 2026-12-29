@@ -26,6 +26,7 @@ class LogistikPasifController extends Controller
 {
     use OrderHelpers;
     use LogistikPasifRules;
+    use \App\Modules\Order\Http\Controllers\Concerns\SyncBatchHelpers;
 
 public function logistikPasif(Request $request)
 {
@@ -144,13 +145,16 @@ public function syncLgFromBimbashop()
     $diganti     = 0;
     $dipindahAktif = 0;
     $belumCocok  = [];
+    $errorBatch  = [];
 
     // =====================================================
     // AMBIL ORDER LOGISTIK  (SKU berakhiran / mengandung "-LG")
     // =====================================================
-    $bimbashopOrders = BimbashopOrder::where('item_sku', 'like', '%-LG%')
-        ->get()
-        ->groupBy('order_id');
+    $qOrder = BimbashopOrder::where('item_sku', 'like', '%-LG%');
+
+    // Sync per batch (lihat SyncBatchHelpers): hanya sebagian order_id per permintaan
+    $bimbashopOrders = $this->ambilBatchOrder($qOrder);
+    $this->muatCasdanaBatch($bimbashopOrders->keys()->all());
 
     $totalOrder = $bimbashopOrders->count();
 
@@ -158,6 +162,7 @@ public function syncLgFromBimbashop()
     // LOOP ORDER
     // =====================================================
     foreach ($bimbashopOrders as $orderId => $items) {
+        try {
 
         // =================================================
         // CEK ORDER SUDAH ADA
@@ -225,27 +230,11 @@ public function syncLgFromBimbashop()
         // =================================================
         // QUERY CASDANA
         // =================================================
-        $casdana = CasdanaTransaction::where(
-            function ($q) use ($orderId) {
-
-                $q->where(
-                    'invoice_number',
-                    'like',
-                    "%{$orderId}%"
-                )
-                ->orWhere(
-                    'invoice_number',
-                    $orderId
-                );
-
-            }
-        )
-        ->latest('id')
-        ->first();
+        $casdana = $this->cariCasdana($orderId);
 
         // Order pasif yang dibayar di luar Casdana (payment bacs / Stokis Jakarta Pasif / Inventaris)
         // memang tidak punya transaksi Casdana. Tetap diproses jika order sudah dibayar
-        // (status biMBA Shop completed/processing), dengan status pembayaran MANUAL.
+        // (status biMBA Shop completed/processing/on-hold), dengan status pembayaran MANUAL.
         $tanpaCasdana = false;
 
         if (! $casdana) {
@@ -260,7 +249,13 @@ public function syncLgFromBimbashop()
                 || str_contains($teks, 'jakarta pasif')
                 || str_contains($teks, 'inventaris');
 
-            $sudahBayar = in_array(strtolower(trim((string) $f->status)), ['completed', 'processing'], true);
+            // on-hold ikut dihitung untuk order dibayar di luar Casdana (bacs dsb.), sama dengan Excel stok.
+            // Cancelled / failed / refunded tetap tidak masuk.
+            $sudahBayar = in_array(
+                preg_replace('/^wc-/', '', strtolower(trim((string) $f->status))),
+                ['completed', 'processing', 'packed', 'shipping', 'shipped', 'on-hold', 'on_hold', 'onhold', 'on hold'],
+                true
+            );
 
             // Payment Method wallet / other: boleh masuk bila datanya lengkap (Nama Unit dll)
             $cekWO = $this->cekTanpaCasdana($f, false);
@@ -662,6 +657,7 @@ public function syncLgFromBimbashop()
                 )
             )
         ) ?: $namaUnit;
+        $kirim = mb_substr((string) $kirim, 0, 255);   // kolom kirim VARCHAR(255)
 
         // =====================================================
         // STATUS PENGIRIMAN
@@ -887,7 +883,29 @@ public function syncLgFromBimbashop()
                 $inserted++;
             }
         );
+        } catch (\Throwable $e) {
+            // Satu order bermasalah tidak menghentikan seluruh sync; dicatat lalu dilanjutkan
+            $errorBatch[] = "Order {$orderId}: " . $e->getMessage();
+            \Log::error("Sync LG gagal | order_id={$orderId} | " . $e->getMessage());
+        }
     }
+
+    $this->hasilBatch = [
+        'total'         => $totalOrder,
+        'masuk'         => $inserted,
+        'sudah_ada'     => $skipExists,
+        'tanpa_casdana' => $masukTanpa,
+        'skip_casdana'  => $skipCasdana,
+        'skip_status'   => $skipStatus,
+        'belum_lengkap' => count($skipData),
+        'contoh'        => array_slice($skipData, 0, 10),
+        'unit_diperbarui' => $updatedUnit,
+        'dipindah' => $dipindahAktif + $skipAktif,
+        'error'         => count($errorBatch),
+        'contoh_error'  => array_slice(array_map(fn ($m) => mb_substr($m, 0, 300), $errorBatch), 0, 5),
+        'terakhir'      => $this->batchTerakhir,
+        'selesai'       => $this->batchSelesai,
+    ];
 
     // =====================================================
     // HASIL SYNC

@@ -25,16 +25,8 @@ class PengeluaranLogistikController extends Controller
         $stokis   = array_key_exists($stokis, DaftarStokis::semua()) ? $stokis : '';
         $kategori = trim((string) $request->get('kategori', ''));
 
-        // On-hold yang sudah SETTLED / SUCCESS di Casdana dinaikkan ke processing (bila servicenya ada di project ini)
+        // Status biMBA Shop tidak lagi dinaikkan otomatis (dibaca apa adanya). Penyesuaian laporan ini ke status sync = tahap 2.
         $dinaikkan = 0;
-        $sync = \App\Modules\Import\Services\ShopStatusSync::class;
-        if (class_exists($sync)) {
-            try {
-                $dinaikkan = (int) $sync::naikkanOnHold();
-            } catch (\Throwable $e) {
-                Log::error('Report Pengeluaran Logistik: sync on-hold gagal: ' . $e->getMessage());
-            }
-        }
 
         $report = $laporan->build($dari, $sampai, $stokis ?: null, $kategori ?: null);
 

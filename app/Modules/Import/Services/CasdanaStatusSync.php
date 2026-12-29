@@ -2,40 +2,26 @@
 
 namespace App\Modules\Import\Services;
 
-use App\Modules\Import\Models\BimbashopOrder;
 use App\Modules\Import\Models\CasdanaTransaction;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Jika transaksi Casdana berstatus SUCCESS / SETTLED, order biMBA Shop dengan
- * order_id yang sama otomatis berubah dari on-hold (atau pending) menjadi processing.
+ * Sinkron status setelah import biMBA Shop / Kasdana.
  *
- * Pencocokan: Casdana invoice_number "ID877596" == biMBA Shop order_id "877596"
- * (prefix "ID" dibuang, cocok persis -- tidak memakai LIKE supaya 877596 tidak
- * ikut mencocokkan 1877596).
+ * PERUBAHAN ATURAN: program TIDAK LAGI mengubah status order di biMBA Shop (tidak menaikkan on-hold menjadi
+ * processing, tidak membatalkan otomatis, tidak menghidupkan kembali yang batal) dan tidak mengubah status Kasdana.
+ * Status Shop dan status Kasdana disimpan apa adanya dari file import. Yang dihitung hanya "status sync"
+ * di tabel Jakarta/Logistik (lihat StatusSync dan PerbaruiStatusHeader).
  *
- * Sebaliknya, order Shop yang MASIH on-hold, dibayar lewat gateway (lunaz_payment_gateway),
- * dan tidak ada pembayaran sukses di Casdana setelah 1x24 jam, otomatis menjadi cancelled.
+ * Pencocokan: Kasdana invoice_number "ID877596" == biMBA Shop order_id "877596"
+ * (prefix "ID" dibuang, cocok persis -- tidak memakai LIKE supaya 877596 tidak ikut mencocokkan 1877596).
  *
- * Order yang dibatalkan otomatis (auto_cancelled_at terisi) akan kembali menjadi processing
- * bila pembayaran Casdana-nya muncul belakangan (mis. dibayar lewat 24 jam).
- *
- * Aman dijalankan berulang. Order processing / completed tidak pernah diturunkan statusnya,
- * dan order yang dibatalkan manual tidak pernah dihidupkan kembali.
+ * Nama kelas dan method lama dipertahankan agar pemanggilnya (import, sinkron bertahap, perintah artisan) tetap jalan.
  */
 class CasdanaStatusSync
 {
-    /** Status Casdana yang dianggap sudah dibayar. */
+    /** Status Kasdana yang dianggap sudah dibayar. */
     public const PAID_STATUSES = ['SUCCESS', 'SETTLED'];
-
-    /** Status Shop yang boleh dinaikkan menjadi processing. */
-    public const UPGRADABLE_FROM = ['on-hold', 'pending'];
-
-    /** Metode bayar yang wajib muncul di Casdana. bacs / wallet / dll tidak pernah dibatalkan otomatis. */
-    public const CANCEL_PAYMENT_METHODS = ['lunaz_payment_gateway'];
-
-    /** Batas waktu tunggu pembayaran (jam). */
-    public const CANCEL_AFTER_HOURS = 24;
 
     public static function normalizeInvoice($invoice): string
     {
@@ -44,89 +30,52 @@ class CasdanaStatusSync
         return preg_replace('/^ID/', '', $v);
     }
 
-    /**
-     * @return array{casdana_sukses:int, order_diubah:int, order_dibatalkan:int}
-     */
-    public function sync(): array
+    /** Semua invoice Kasdana yang sudah sukses, dinormalkan (tanpa prefix ID), terurut tetap. */
+    public function idDibayar(): \Illuminate\Support\Collection
     {
-        // 1. Semua invoice Casdana yang sudah sukses, dinormalkan (tanpa prefix ID)
-        $paidIds = CasdanaTransaction::query()
+        return CasdanaTransaction::query()
             ->whereIn('status', self::PAID_STATUSES)
             ->pluck('invoice_number')
             ->map(fn ($inv) => self::normalizeInvoice($inv))
             ->filter()
             ->unique()
+            ->sort()
             ->values();
-
-        $changed = 0;
-
-        // 2. Naikkan order Shop yang cocok. Satu order bisa punya banyak baris item,
-        //    semuanya ikut berubah karena filter memakai order_id.
-        //    Berapa lama setelah order pembayaran masuk TIDAK dipersoalkan: selama Casdana
-        //    SUCCESS/SETTLED, order jadi processing.
-        foreach ($paidIds->chunk(500) as $chunk) {
-            $changed += BimbashopOrder::query()
-                ->whereIn('order_id', $chunk->all())
-                ->whereIn('status', self::UPGRADABLE_FROM)
-                ->update(['status' => 'processing']);
-
-            // 2b. Order yang tadinya dibatalkan OTOMATIS (lewat 24 jam), lalu pembayarannya
-            //     ternyata muncul di Casdana -> hidupkan kembali menjadi processing.
-            //     Cancel manual (auto_cancelled_at kosong) tidak pernah dihidupkan.
-            $changed += BimbashopOrder::query()
-                ->whereIn('order_id', $chunk->all())
-                ->where('status', 'cancelled')
-                ->whereNotNull('auto_cancelled_at')
-                ->update(['status' => 'processing', 'auto_cancelled_at' => null]);
-        }
-
-        // 3. Batalkan order on-hold yang tidak dibayar dalam 1x24 jam
-        $cancelled = $this->cancelUnpaid($paidIds->flip());
-
-        Log::info('CasdanaStatusSync: ' . $paidIds->count() . " Casdana sukses, {$changed} baris order Shop -> processing, {$cancelled} baris -> cancelled");
-
-        return ['casdana_sukses' => $paidIds->count(), 'order_diubah' => $changed, 'order_dibatalkan' => $cancelled];
     }
 
     /**
-     * on-hold + gateway + tidak ada Casdana sukses + order sudah lewat 24 jam -> cancelled.
+     * Dulu: menaikkan order Shop on-hold menjadi processing. Sekarang TIDAK mengubah apa pun (selalu 0).
+     * Dipertahankan hanya agar langkah "status" pada sinkron bertahap tetap berjalan tanpa perubahan tampilan.
      *
-     * Pengaman: batas waktu juga dihitung dari impor Casdana terakhir. Kalau data Casdana
-     * belum diimpor lagi setelah jendela 24 jam order itu lewat, order TIDAK dibatalkan
-     * (bisa jadi pembayarannya ada, hanya belum diimpor).
-     *
-     * @param \Illuminate\Support\Collection $paidSet  key = order_id yang sudah dibayar
-     * @return int jumlah baris order Shop yang diubah
+     * @param array<int,string> $ids
      */
-    private function cancelUnpaid($paidSet): int
+    public function naikkan(array $ids): int
     {
-        $lastCasdana = CasdanaTransaction::query()->max('updated_at');
-        if (! $lastCasdana) {
-            return 0; // Casdana belum pernah diimpor -> jangan batalkan apa pun
+        return 0;
+    }
+
+    /** Dulu: membatalkan order on-hold gateway > 24 jam. Sekarang TIDAK mengubah apa pun (selalu 0). */
+    public function batalkanBelumBayar(): int
+    {
+        return 0;
+    }
+
+    /** Hitung ulang status sync di tabel Jakarta/Logistik dari data Shop + Kasdana apa adanya. */
+    public function sync(): array
+    {
+        $paidIds = $this->idDibayar();
+
+        $header = 0;
+        try {
+            foreach (app(PerbaruiStatusHeader::class)->perbarui() as $t) {
+                $header += $t['status_diubah'];
+            }
+        } catch (\Throwable $e) {
+            Log::error('PerbaruiStatusHeader gagal: ' . $e->getMessage());
         }
 
-        $cutoff = \Illuminate\Support\Carbon::parse($lastCasdana);
-        $cutoff = $cutoff->min(now())->subHours(self::CANCEL_AFTER_HOURS);
+        Log::info('CasdanaStatusSync: ' . $paidIds->count() . " Kasdana sukses, {$header} baris status sync diperbarui (status Shop/Kasdana tidak diubah)");
 
-        $kandidat = BimbashopOrder::query()
-            ->where('status', 'on-hold')
-            ->whereIn('payment_method', self::CANCEL_PAYMENT_METHODS)
-            ->whereNotNull('order_date')
-            ->where('order_date', '<=', $cutoff)
-            ->distinct()
-            ->pluck('order_id')
-            ->map(fn ($id) => (string) $id)
-            ->filter(fn ($id) => $id !== '' && ! $paidSet->has($id))
-            ->values();
-
-        $changed = 0;
-        foreach ($kandidat->chunk(500) as $chunk) {
-            $changed += BimbashopOrder::query()
-                ->whereIn('order_id', $chunk->all())
-                ->where('status', 'on-hold')
-                ->update(['status' => 'cancelled', 'auto_cancelled_at' => now()]);
-        }
-
-        return $changed;
+        return ['casdana_sukses' => $paidIds->count(), 'order_diubah' => 0, 'order_dibatalkan' => 0, 'header_diperbarui' => $header];
     }
 }

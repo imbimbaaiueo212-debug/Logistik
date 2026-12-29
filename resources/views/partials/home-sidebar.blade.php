@@ -152,6 +152,20 @@
         color: rgba(255,255,255,0.32);
         padding: 8px 10px 2px;
     }
+    /* lencana angka & kotak cari menu */
+    .hs-badge-n {
+        display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 999px;
+        background: #E85D2A; color: #fff; font-size: 10.5px; font-weight: 700; line-height: 18px; text-align: center;
+    }
+    #hs-cari {
+        width: 100%; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: #fff;
+        background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.10); outline: none;
+    }
+    #hs-cari::placeholder { color: rgba(255,255,255,0.40); }
+    #hs-cari:focus { border-color: rgba(232,93,42,0.8); background: rgba(255,255,255,0.10); }
+    #hs-hasil a { display: block; padding: 7px 10px; border-radius: 8px; color: rgba(255,255,255,0.85); font-size: 13px; text-decoration: none; }
+    #hs-hasil a:hover, #hs-hasil a.pilih { background: rgba(255,255,255,0.10); color: #fff; }
+    #hs-hasil a small { display: block; font-size: 10.5px; color: rgba(255,255,255,0.40); }
     .hs-soon {
         display: flex; align-items: center; justify-content: space-between;
         padding: 6px 10px; font-size: 12.5px; color: rgba(255,255,255,0.32); cursor: default;
@@ -197,6 +211,61 @@
     body.hs-collapsed #home-sidebar { transform: translateX(-100%); }
     body.hs-collapsed .lg\:pl-64 { padding-left: 0; }
 }
+
+    /* ===== Favorit, terakhir dibuka, mode ikon ===== */
+    #hs-pintas .hs-grup { margin-bottom: 6px; }
+    #hs-pintas .hs-grup .hs-group-label { margin-top: 4px; }
+    #hs-pintas a { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px; border-radius: 8px; color: rgba(255,255,255,0.82); font-size: 13px; text-decoration: none; }
+    #hs-pintas a:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    #hs-pintas a small { display: block; font-size: 10.5px; color: rgba(255,255,255,0.38); }
+    #hs-pintas .hs-bintang { opacity: .7; }
+    /* pemisah antar-menu & antar-grup agar mudah dibaca */
+    #hs-pintas a { border-radius: 0; padding-top: 7px; padding-bottom: 7px; }
+    #hs-pintas a + a { border-top: 1px solid rgba(255,255,255,0.09); }
+    #hs-pintas .hs-grup { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.18); }
+    #hs-pintas .hs-grup .hs-group-label { margin-bottom: 4px; padding-bottom: 4px; }
+    #hs-pintas a:hover { border-radius: 6px; }
+    .hs-bintang {
+        flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+        border: 0; background: transparent; color: rgba(255,255,255,0.55); font-size: 14px; line-height: 1; cursor: pointer; border-radius: 6px;
+    }
+    .hs-bintang:hover { color: #F5B93A; background: rgba(255,255,255,0.10); }
+    .hs-bintang.on { color: #F5B93A; }
+    .hs-link.hs-punya-bintang, .hs-sub-link.hs-punya-bintang { position: relative; }
+    .hs-link .hs-bintang.hs-b-menu, .hs-sub-link .hs-bintang.hs-b-menu {
+        position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; background: #1d3160;
+    }
+    .hs-link:hover .hs-bintang.hs-b-menu, .hs-sub-link:hover .hs-bintang.hs-b-menu, .hs-bintang.hs-b-menu.on { display: inline-flex; }
+    #home-sidebar-mini {
+        width: 32px; height: 32px; margin-left: auto; border-radius: 10px; color: rgba(255,255,255,0.7);
+        display: none; align-items: center; justify-content: center; background: none; border: 0; cursor: pointer;
+    }
+    #home-sidebar-mini + #home-sidebar-close { margin-left: 2px; }
+    #home-sidebar-mini:hover { background-color: rgba(255,255,255,0.08); color: #fff; }
+    @media (min-width: 1024px) {
+        #home-sidebar-mini { display: flex; }
+        body.hs-mini #home-sidebar { width: 4rem; }
+        body.hs-mini .lg\:pl-64 { padding-left: 4rem; }
+        body.hs-mini #home-sidebar .hs-t,
+        body.hs-mini #home-sidebar .hs-chevron,
+        body.hs-mini #home-sidebar .hs-sub,
+        body.hs-mini #home-sidebar .hs-group-label,
+        body.hs-mini #home-sidebar .hs-badge-n,
+        body.hs-mini #home-sidebar .hs-bintang,
+        body.hs-mini #home-sidebar .hs-soon,
+        body.hs-mini #home-sidebar #hs-cari,
+        body.hs-mini #home-sidebar #hs-pintas,
+        body.hs-mini #home-sidebar #hs-hasil,
+        body.hs-mini #home-sidebar #home-sidebar-close,
+        body.hs-mini #home-sidebar .hs-logo,
+        body.hs-mini #home-sidebar .hs-sapa { display: none !important; }
+        body.hs-mini #home-sidebar .hs-link,
+        body.hs-mini #home-sidebar .hs-toggle { justify-content: center; padding-left: 0; padding-right: 0; }
+        body.hs-mini #home-sidebar .hs-logo-bar { justify-content: center; padding-left: 0; padding-right: 0; }
+        body.hs-mini #home-sidebar #home-sidebar-mini { margin-left: 0; }
+        body.hs-mini #home-sidebar nav { padding-left: 6px; padding-right: 6px; }
+        body.hs-mini #home-sidebar .hs-logout { font-size: 9px; padding-left: 0; padding-right: 0; }
+    }
 </style>
 
 {{-- Tombol buka sidebar (mobile only) --}}
@@ -213,8 +282,8 @@
        style="background:#162749;">
 
     {{-- Logo --}}
-    <div class="flex items-center px-5 py-4 border-b shrink-0" style="border-color: rgba(255,255,255,0.08);">
-    <img src="{{ asset('public/assets/img/logotulisan.png') }}" alt="biMBA-AIUEO" class="h-8 w-auto object-contain">
+    <div class="hs-logo-bar flex items-center px-5 py-4 border-b shrink-0" style="border-color: rgba(255,255,255,0.08);">
+    <img src="{{ asset('public/assets/img/logotulisan.png') }}" alt="biMBA-AIUEO" class="hs-logo h-8 w-auto object-contain">
     <button type="button" id="home-sidebar-close" aria-label="Sembunyikan menu">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
     </button>
@@ -229,7 +298,50 @@
         }
     @endphp
 
+    @php
+        // Lencana angka (khusus admin): pekerjaan yang menunggu. Di-cache 2 menit supaya ringan.
+        $__badge = ['jakarta' => 0, 'logistik' => 0, 'beli' => 0, 'jual' => 0];
+        if ($__u->isAdmin()) {
+            try {
+                $__badge = \Illuminate\Support\Facades\Cache::remember('sidebar_lencana_v1', 120, function () {
+                    $h = ['jakarta' => 0, 'logistik' => 0, 'beli' => 0, 'jual' => 0];
+                    $skema = \Illuminate\Support\Facades\Schema::class;
+                    $hitung = function (array $tabel) use ($skema) {
+                        $n = 0;
+                        foreach ($tabel as $t) {
+                            if ($skema::hasTable($t) && $skema::hasColumn($t, 'status_sync')) {
+                                $n += \Illuminate\Support\Facades\DB::table($t)->where('status_sync', 'menunggu_admin')->count();
+                            }
+                        }
+                        return $n;
+                    };
+                    $h['jakarta'] = $hitung(['jakarta_aktif', 'jakarta_pasif', 'jakarta_dlc', 'jakarta_ebt', 'jakarta_inv', 'jakarta_bss']);
+                    $h['logistik'] = $hitung(['logistik_aktif', 'logistik_pasif']);
+                    if ($skema::hasTable('penyesuaian_harga_batches')) {
+                        $b = \Illuminate\Support\Facades\DB::table('penyesuaian_harga_batches');
+                        $h['beli'] = (clone $b)->where('status', 'menunggu')->count();
+                        $h['jual'] = (clone $b)->where('status', 'menunggu_jual')->count();
+                    }
+                    return $h;
+                });
+            } catch (\Throwable $e) {
+                // lencana hanya tambahan: gagal hitung tidak boleh mengganggu menu
+            }
+        }
+        $__bd = fn ($n, $judul = 'Menunggu') => $n > 0
+            ? '<span class="hs-badge-n" title="' . e($judul) . '">' . ($n > 9999 ? '9.999+' : number_format($n, 0, ',', '.')) . '</span>'
+            : '';
+    @endphp
+
     <nav class="flex-1 px-3 py-4">
+
+        {{-- Cari menu --}}
+        <div class="px-1 pb-3">
+            <input type="search" id="hs-cari" placeholder="Cari menu…  (Ctrl+K)" autocomplete="off" aria-label="Cari menu">
+        </div>
+        <div id="hs-hasil" class="hidden px-1"></div>
+        <div id="hs-pintas" class="px-1"></div>
+        <div id="hs-isi">
 
         {{-- Home --}}
         <a href="{{ route('home') }}" class="hs-link {{ request()->routeIs('home') ? 'active' : '' }}">
@@ -249,24 +361,6 @@
         </a>
         @endif
 
-        {{-- Penyesuaian Harga: samakan harga Master Product dengan PDF Mitra Bimba Abadi — khusus admin, di bawah Master Gudang --}}
-        @if($__u->isAdmin())
-        @php $hsHargaActive = request()->routeIs(['penyesuaian-harga.*', 'penyesuaian-harga-jual.*']); @endphp
-        <button type="button" data-hs-toggle="#hs-harga" class="hs-toggle {{ $hsHargaActive ? 'open has-active' : '' }}">
-            <span class="inline-flex items-center gap-2">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M16 7.5c0-1.4-1.8-2.5-4-2.5s-4 1.1-4 2.5S9.8 10 12 10s4 1.1 4 2.5-1.8 2.5-4 2.5-4-1.1-4-2.5"/></svg>
-                Penyesuaian Harga
-            </span>
-            <svg class="hs-chevron {{ $hsHargaActive ? 'open' : '' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
-        <div id="hs-harga" class="hs-sub {{ $hsHargaActive ? 'open' : '' }}">
-            <div class="hs-sub-inner">
-                <a href="{{ route('penyesuaian-harga.index') }}" class="hs-sub-link {{ request()->routeIs('penyesuaian-harga.*') ? 'active' : '' }}">Beli</a>
-                <a href="{{ route('penyesuaian-harga-jual.index') }}" class="hs-sub-link {{ request()->routeIs('penyesuaian-harga-jual.*') ? 'active' : '' }}">Jual</a>
-            </div>
-        </div>
-        @endif
-
         {{-- Report Pengeluaran Logistik: khusus admin, diletakkan di bawah Master Gudang --}}
         @if($__u->isAdmin())
         @php $hsPengeluaranActive = request()->routeIs('pengeluaran-logistik.*'); @endphp
@@ -280,7 +374,7 @@
 
         {{-- Pembelian: Quotation (aktif) dan Penerimaan (menyusul) --}}
         @if($__u->hasModule('suplier'))
-        @php $hsPembelianActive = request()->routeIs(['quotation.*', 'penerimaan-barang.*']); @endphp
+        @php $hsPembelianActive = request()->routeIs(['quotation.*', 'po.*', 'penerimaan-barang.*']); @endphp
         <button type="button" data-hs-toggle="#hs-pembelian" class="hs-toggle {{ $hsPembelianActive ? 'open has-active' : '' }}">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h14l-1.5 8H8L6 3H3"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg>
@@ -290,8 +384,10 @@
         </button>
         <div id="hs-pembelian" class="hs-sub {{ $hsPembelianActive ? 'open' : '' }}">
             <div class="hs-sub-inner">
-                <a href="{{ route('quotation.index') }}" class="hs-sub-link {{ request()->routeIs('quotation.*') ? 'active' : '' }}">Quotation</a>
-                <a href="{{ route('penerimaan-barang.index') }}" class="hs-sub-link {{ request()->routeIs('penerimaan-barang.index') ? 'active' : '' }}">Penerimaan</a>
+                <a href="{{ route('quotation.index') }}" class="hs-sub-link {{ request()->routeIs('quotation.*') ? 'active' : '' }}">Purchase Request (PR)</a>
+                <a href="{{ route('po.index') }}" class="hs-sub-link {{ request()->routeIs('po.*') ? 'active' : '' }}">Purchase Order (PO)</a>
+                <a href="{{ route('penerimaan-barang.tahun') }}" class="hs-sub-link {{ request()->routeIs(['penerimaan-barang.index', 'penerimaan-barang.tahun', 'penerimaan-barang.edit']) ? 'active' : '' }}">Penerimaan</a>
+                <a href="{{ route('penerimaan-barang.daftar') }}" class="hs-sub-link {{ request()->routeIs('penerimaan-barang.daftar', 'penerimaan-barang.arsip', 'penerimaan-barang.arsip.*') ? 'active' : '' }}">Rekap Penerimaan</a>
                 <a href="{{ route('penerimaan-barang.rekap') }}" class="hs-sub-link {{ request()->routeIs('penerimaan-barang.rekap') ? 'active' : '' }}">Rekap Saldo per Bulan</a>
             </div>
         </div>
@@ -324,23 +420,80 @@
         @endif
 
         @if($__u->hasModule('produk'))
-        {{-- Produk --}}
-        <a href="{{ route('products.index') }}" class="hs-link {{ request()->routeIs('products.*') ? 'active' : '' }}">
+        {{-- Produk: Item (sumber data, bisa diedit) dan Master Produk (Rekap, hanya lihat) --}}
+        @php
+            $hsHargaActive = request()->routeIs(['penyesuaian-harga.*', 'penyesuaian-harga-jual.*']);
+            $hsProdukActive = request()->routeIs('products.*')
+                || (request()->routeIs('items.*') && ! request()->filled('supplier'))   // buat produk dari halaman supplier tidak menyalakan menu Produk
+                || $hsHargaActive;
+        @endphp
+        <button type="button" data-hs-toggle="#hs-produk" class="hs-toggle {{ $hsProdukActive ? 'open has-active' : '' }}">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="13" rx="1.5"/><path d="M8 7V5.5A2.5 2.5 0 0 1 10.5 3h3A2.5 2.5 0 0 1 16 5.5V7"/></svg>
-                Produk
+                Produk {!! $__bd($__badge['beli'] + $__badge['jual'], 'Penyesuaian harga menunggu ACC') !!}
             </span>
-        </a>
+            <svg class="hs-chevron {{ $hsProdukActive ? 'open' : '' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <div id="hs-produk" class="hs-sub {{ $hsProdukActive ? 'open' : '' }}">
+            <div class="hs-sub-inner">
+                <a href="{{ route('items.index') }}" class="hs-sub-link {{ request()->routeIs('items.*') && ! request()->filled('supplier') ? 'active' : '' }}">Item</a>
+                @if($__u->isAdmin())
+                {{-- Penyesuaian Harga (harga masuk ke produk lewat sini) --}}
+                <button type="button" data-hs-toggle="#hs-harga" class="hs-sub-toggle {{ $hsHargaActive ? 'open has-active' : '' }}">
+                    <span>Penyesuaian Harga {!! $__bd($__badge['beli'] + $__badge['jual'], 'Menunggu ACC') !!}</span>
+                    <svg class="hs-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+                <div id="hs-harga" class="hs-sub {{ $hsHargaActive ? 'open' : '' }}">
+                    <div class="hs-sub-inner">
+                        <a href="{{ route('penyesuaian-harga.index') }}" class="hs-sub-link {{ request()->routeIs('penyesuaian-harga.*') && ! request()->routeIs(['penyesuaian-harga.histori-rumus', 'penyesuaian-harga.rekap*']) ? 'active' : '' }}">Beli {!! $__bd($__badge['beli'], 'Menunggu ACC Beli') !!}</a>
+                        <a href="{{ route('penyesuaian-harga-jual.index') }}" class="hs-sub-link {{ request()->routeIs('penyesuaian-harga-jual.*') ? 'active' : '' }}">Jual {!! $__bd($__badge['jual'], 'Menunggu ACC Jual') !!}</a>
+                        <a href="{{ route('penyesuaian-harga.rekap') }}" class="hs-sub-link {{ request()->routeIs('penyesuaian-harga.rekap*') ? 'active' : '' }}">Rekap</a>
+                        <a href="{{ route('penyesuaian-harga.histori-rumus') }}" class="hs-sub-link {{ request()->routeIs('penyesuaian-harga.histori-rumus') ? 'active' : '' }}">Histori Rumus</a>
+                    </div>
+                </div>
+                @endif
+                <a href="{{ route('products.index') }}" class="hs-sub-link {{ request()->routeIs('products.*') ? 'active' : '' }}">Rekap</a>
+            </div>
+        </div>
         @endif
 
         @if($__u->hasModule('suplier'))
-        {{-- Suplier --}}
-        <a href="{{ route('supplier-product.index') }}" class="hs-link {{ request()->routeIs('supplier-product.*') ? 'active' : '' }}">
+        {{-- Suplier: dropdown. 1) Detail Supplier  2) Produk Supplier -> satu menu per supplier --}}
+        @php
+            $hsSupProdukActive = request()->routeIs('supplier-product.*')
+                || (request()->routeIs('items.*') && request()->filled('supplier'));   // buat produk baru dari halaman supplier
+            $hsSupActive = request()->routeIs('supplier-detail.*') || $hsSupProdukActive;
+            try {
+                $hsDaftarSupplier = \Illuminate\Support\Facades\DB::table('suppliers')->orderBy('nama_supplier')->get(['id', 'nama_supplier']);
+            } catch (\Throwable $e) {
+                $hsDaftarSupplier = collect();   // gagal baca supplier tidak boleh merusak menu
+            }
+        @endphp
+        <button type="button" data-hs-toggle="#hs-suplier" class="hs-toggle {{ $hsSupActive ? 'open has-active' : '' }}">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 12 4l8.5 4.5-8.5 4.5-8.5-4.5Z"/><path d="M3.5 8.5v7L12 20l8.5-4.5v-7"/></svg>
                 Suplier
             </span>
-        </a>
+            <svg class="hs-chevron {{ $hsSupActive ? 'open' : '' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <div id="hs-suplier" class="hs-sub {{ $hsSupActive ? 'open' : '' }}">
+            <div class="hs-sub-inner">
+                <a href="{{ route('supplier-detail.index') }}" class="hs-sub-link {{ request()->routeIs('supplier-detail.*') ? 'active' : '' }}">Detail Supplier</a>
+
+                <button type="button" data-hs-toggle="#hs-suplier-produk" class="hs-sub-toggle {{ $hsSupProdukActive ? 'open has-active' : '' }}">
+                    <span>Produk Supplier</span>
+                    <svg class="hs-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+                <div id="hs-suplier-produk" class="hs-sub {{ $hsSupProdukActive ? 'open' : '' }}">
+                    <div class="hs-sub-inner">
+                        @foreach($hsDaftarSupplier as $hsSup)
+                            <a href="{{ route('supplier-product.index', ['supplier' => $hsSup->id]) }}"
+                               class="hs-sub-link {{ $hsSupProdukActive && (int) request('supplier') === (int) $hsSup->id ? 'active' : '' }}">{{ $hsSup->nama_supplier }}</a>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+        </div>
         @endif
 
         @if($__u->hasModule('stokis'))
@@ -403,7 +556,7 @@
 
             $hsPemesananActive = $hsMajalahActive || $hsKalenderActive || request()->routeIs([
                 'order.index','import.bimbashop','import.bimbashop.*',
-                'order-manual-modul.manual.create','order-manual-modul.manual.create.*',
+                'order-manual-modul.manual','order-manual-modul.manual.*','order-manual-modul.import-pasif','order-manual-modul.import-pasif.*','order-manual-modul.tanda-terima','order-manual-modul.tanda-terima.*',
                 'order-manual-sertifikat.manual.create','order-manual-sertifikat.manual.create.*',
             ]);
         @endphp
@@ -494,7 +647,9 @@
                     </div>
                 </div>
 
-                <a href="{{ route('order-manual-modul.manual.create') }}" class="hs-sub-link {{ request()->routeIs('order-manual-modul.manual.create','order-manual-modul.manual.create.*') ? 'active' : '' }}">Modul, ATK, Seragam & Lain-lain</a>
+                <a href="{{ route('order-manual-modul.manual') }}" class="hs-sub-link {{ request()->routeIs('order-manual-modul.manual','order-manual-modul.manual.*') ? 'active' : '' }}">Modul, ATK, Seragam & Lain-lain</a>
+                <a href="{{ route('order-manual-modul.import-pasif') }}" class="hs-sub-link {{ request()->routeIs('order-manual-modul.import-pasif','order-manual-modul.import-pasif.*') ? 'active' : '' }}">Order Pasif</a>
+                <a href="{{ route('order-manual-modul.tanda-terima') }}" class="hs-sub-link {{ request()->routeIs('order-manual-modul.tanda-terima','order-manual-modul.tanda-terima.*') ? 'active' : '' }}">Tanda Terima</a>
                 <a href="{{ route('order-manual-sertifikat.manual.create') }}" class="hs-sub-link {{ request()->routeIs('order-manual-sertifikat.manual.create','order-manual-sertifikat.manual.create.*') ? 'active' : '' }}">Sertifikat</a>
             </div>
         </div>
@@ -526,21 +681,28 @@
                 'order.logistik-pasif', 'order.logistik-pasif.*', 'order.logistik-pasif-*',
                 'order.realisasi-logistik-pasif.*',
             ]);
-            $hsPenjualanActive = $hsJakartaActive || $hsLogistikActive;
+            $hsRekapPjActive = request()->routeIs('penjualan.rekap', 'penjualan.rekap.*');
+            $hsUnitAktifActive = request()->routeIs('order-manual-modul.rekap-unit-aktif');
+            $hsPenjualanActive = $hsJakartaActive || $hsLogistikActive || $hsRekapPjActive || $hsUnitAktifActive;
         @endphp
         <button type="button" data-hs-toggle="#hs-penjualan" class="hs-toggle {{ $hsPenjualanActive ? 'open has-active' : '' }}">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><circle cx="12" cy="12" r="2.4"/></svg>
-                Penjualan
+                Penjualan {!! $__bd($__badge['jakarta'] + $__badge['logistik'], 'Order menunggu admin') !!}
             </span>
             <svg class="hs-chevron {{ $hsPenjualanActive ? 'open' : '' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
         </button>
         <div id="hs-penjualan" class="hs-sub {{ $hsPenjualanActive ? 'open' : '' }}">
             <div class="hs-sub-inner">
                 {{-- Jakarta: Semua, JKT, JKTP, DLC, EBT, INV, BSS (filter ada di halamannya) --}}
-                <a href="{{ route('penjualan.jakarta') }}" class="hs-sub-link {{ $hsJakartaActive ? 'active' : '' }}">Jakarta</a>
+                <a href="{{ route('penjualan.jakarta') }}" class="hs-sub-link {{ $hsJakartaActive ? 'active' : '' }}">Jakarta {!! $__bd($__badge['jakarta'], 'Order menunggu admin') !!}</a>
                 {{-- Logistik: Semua, Vendor Aktif, Vendor Pasif (filter ada di halamannya) --}}
-                <a href="{{ route('penjualan.logistik') }}" class="hs-sub-link {{ $hsLogistikActive ? 'active' : '' }}">Logistik</a>
+                <a href="{{ route('penjualan.logistik') }}" class="hs-sub-link {{ $hsLogistikActive ? 'active' : '' }}">Logistik {!! $__bd($__badge['logistik'], 'Order menunggu admin') !!}</a>
+                {{-- Rekap Penjualan: gabungan Jakarta + Logistik per produk x bulan --}}
+                <a href="{{ route('penjualan.rekap') }}" class="hs-sub-link {{ $hsRekapPjActive && ! request()->routeIs('penjualan.rekap.tahun', 'penjualan.rekap.arsip', 'penjualan.rekap.arsip.*') ? 'active' : '' }}">Rekap Penjualan</a>
+                <a href="{{ route('penjualan.rekap.tahun') }}" class="hs-sub-link {{ request()->routeIs('penjualan.rekap.tahun', 'penjualan.rekap.arsip', 'penjualan.rekap.arsip.*') ? 'active' : '' }}">Daftar Rekap</a>
+                {{-- Rekap Unit Aktif - YPAI: penerima souvenir (Unit Kemitraan x pesanan biMBA Shop) --}}
+                <a href="{{ route('order-manual-modul.rekap-unit-aktif') }}" class="hs-sub-link {{ $hsUnitAktifActive ? 'active' : '' }}">Rekap Unit Aktif</a>
             </div>
         </div>
         @endif
@@ -660,18 +822,19 @@
 </div>
 @endif
 
+        </div>{{-- /#hs-isi --}}
     </nav>
 
     {{-- User + Logout --}}
     <div class="border-t p-4 shrink-0" style="border-color: rgba(255,255,255,0.08);">
-        <p class="text-sm text-white/80 font-medium mb-2 truncate">
+        <p class="hs-sapa text-sm text-white/80 font-medium mb-2 truncate">
             Halo, {{ Auth::user()->name ?? 'Admin' }}
         </p>
 
         <form method="POST" action="{{ route('logout') }}">
             @csrf
             <button type="submit"
-                    class="block w-full text-center px-4 py-2 rounded-xl text-sm font-medium text-white transition-all cursor-pointer hover:brightness-110 active:scale-95"
+                    class="hs-logout block w-full text-center px-4 py-2 rounded-xl text-sm font-medium text-white transition-all cursor-pointer hover:brightness-110 active:scale-95"
                     style="background:#E85D2A;">
                 LOGOUT
             </button>
@@ -760,5 +923,191 @@
     if (toggleBtn) toggleBtn.addEventListener('click', openSidebar);
     if (closeBtn)  closeBtn.addEventListener('click', closeSidebar);
     if (overlay)   overlay.addEventListener('click', closeSidebar);
+})();
+</script>
+
+<script>
+(function () {
+    const q = document.getElementById('hs-cari'), isi = document.getElementById('hs-isi'), hasil = document.getElementById('hs-hasil');
+    if (!q || !isi || !hasil) return;
+    const norm = t => (t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const teks = el => { const c = el.cloneNode(true); c.querySelectorAll('.hs-badge-n, .hs-bintang, svg').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+
+    function jalur(a) {
+        const p = [];
+        let sub = a.closest('.hs-sub');
+        while (sub) {
+            const b = sub.previousElementSibling;
+            if (b && (b.classList.contains('hs-toggle') || b.classList.contains('hs-sub-toggle'))) p.unshift(teks(b));
+            sub = sub.parentElement ? sub.parentElement.closest('.hs-sub') : null;
+        }
+        return p;
+    }
+
+    function cari() {
+        const kata = norm(q.value);
+        if (!kata) { hasil.classList.add('hidden'); isi.classList.remove('hidden'); return; }
+        const bagian = kata.split(' ');
+        const cocok = [];
+        isi.querySelectorAll('a[href]').forEach(a => {
+            const nama = teks(a), j = jalur(a), gabung = norm(j.join(' ') + ' ' + nama);
+            if (nama && bagian.every(k => gabung.includes(k))) cocok.push({ a, nama, j });
+        });
+        hasil.innerHTML = '';
+        cocok.slice(0, 30).forEach((c, i) => {
+            const link = document.createElement('a');
+            link.href = c.a.getAttribute('href');
+            if (i === 0) link.className = 'pilih';
+            link.textContent = c.nama;
+            if (c.j.length) { const k = document.createElement('small'); k.textContent = c.j.join(' › '); link.appendChild(k); }
+            hasil.appendChild(link);
+        });
+        if (!cocok.length) hasil.innerHTML = '<div class="hs-soon">Menu tidak ditemukan</div>';
+        isi.classList.add('hidden'); hasil.classList.remove('hidden');
+    }
+
+    q.addEventListener('input', cari);
+    q.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { const p = hasil.querySelector('a'); if (p) { e.preventDefault(); window.location.href = p.href; } }
+        if (e.key === 'Escape') { q.value = ''; cari(); q.blur(); }
+    });
+    document.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); q.focus(); q.select(); }
+    });
+})();
+</script>
+
+<script>
+(function () {
+    const nav = document.querySelector('#home-sidebar nav');
+    const isi = document.getElementById('hs-isi'), pintas = document.getElementById('hs-pintas'), cari = document.getElementById('hs-cari');
+    if (!nav || !isi || !pintas || nav.dataset.hsFitur === '1') return;
+    nav.dataset.hsFitur = '1';
+
+    const U = 'hs:' + @json((string) (Auth::id() ?? 'tamu')) + ':';
+    const baca = (k, d) => { try { const v = JSON.parse(localStorage.getItem(U + k)); return v == null ? d : v; } catch (e) { return d; } };
+    const tulis = (k, v) => { try { localStorage.setItem(U + k, JSON.stringify(v)); } catch (e) {} };
+    const bersih = el => { const c = el.cloneNode(true); c.querySelectorAll('.hs-badge-n, .hs-bintang, svg, small').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+    const kunci = a => { try { const u = new URL(a.getAttribute('href'), location.href); return u.pathname + u.search; } catch (e) { return a.getAttribute('href'); } };
+    function induk(a) {
+        const p = []; let sub = a.closest('.hs-sub');
+        while (sub) {
+            const b = sub.previousElementSibling;
+            if (b && (b.classList.contains('hs-toggle') || b.classList.contains('hs-sub-toggle'))) p.unshift(bersih(b));
+            sub = sub.parentElement ? sub.parentElement.closest('.hs-sub') : null;
+        }
+        return p.join(' › ');
+    }
+
+    // ===== 4. Ingat dropdown yang terbuka =====
+    const bukaTersimpan = baca('buka', []);
+    bukaTersimpan.forEach(id => {
+        const t = document.getElementById(id); if (!t) return;
+        t.classList.add('open');
+        const b = nav.querySelector('[data-hs-toggle="#' + id + '"]'); if (b) b.classList.add('open');
+    });
+    nav.addEventListener('click', e => {
+        const btn = e.target.closest('[data-hs-toggle]'); if (!btn) return;
+        const t = document.querySelector(btn.getAttribute('data-hs-toggle')); if (!t || !t.id) return;
+        let daftar = baca('buka', []).filter(x => x !== t.id);
+        if (t.classList.contains('open')) daftar.push(t.id);
+        tulis('buka', daftar);
+    });
+
+    // ===== 3. Favorit (pin) =====
+    let fav = baca('fav', []);   // [{h, t, p}]
+    const adaFav = h => fav.some(f => f.h === h);
+    function ubahFav(h, t, p) {
+        fav = adaFav(h) ? fav.filter(f => f.h !== h) : fav.concat([{ h: h, t: t, p: p }]);
+        tulis('fav', fav); tandai(); gambar();
+    }
+    function bintang(on) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'hs-bintang' + (on ? ' on' : '');
+        b.textContent = on ? '★' : '☆'; b.title = on ? 'Lepas dari favorit' : 'Jadikan favorit';
+        return b;
+    }
+    function pasangBintang() {
+        isi.querySelectorAll('a.hs-link[href], a.hs-sub-link[href]').forEach(a => {
+            if (a.querySelector('.hs-b-menu')) return;
+            a.classList.add('hs-punya-bintang');
+            const b = bintang(false); b.classList.add('hs-b-menu');
+            b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ubahFav(kunci(a), bersih(a), induk(a)); });
+            a.appendChild(b);
+        });
+        tandai();
+    }
+    function tandai() {
+        isi.querySelectorAll('.hs-b-menu').forEach(b => {
+            const on = adaFav(kunci(b.closest('a')));
+            b.classList.toggle('on', on); b.textContent = on ? '★' : '☆'; b.title = on ? 'Lepas dari favorit' : 'Jadikan favorit';
+        });
+    }
+
+    // ===== 7. Halaman terakhir dibuka =====
+    const aktif = isi.querySelector('a.hs-sub-link.active') || isi.querySelector('a.hs-link.active');
+    let terakhir = baca('terakhir', []);
+    if (aktif) {
+        const h = kunci(aktif);
+        terakhir = [{ h: h, t: bersih(aktif), p: induk(aktif) }].concat(terakhir.filter(x => x.h !== h)).slice(0, 6);
+        tulis('terakhir', terakhir);
+    }
+
+    function baris(x, denganBintang) {
+        const a = document.createElement('a'); a.href = x.h;
+        const w = document.createElement('span'); w.textContent = x.t;
+        if (x.p) { const k = document.createElement('small'); k.textContent = x.p; w.appendChild(k); }
+        a.appendChild(w);
+        if (denganBintang) {
+            const b = bintang(true);
+            b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ubahFav(x.h, x.t, x.p); });
+            a.appendChild(b);
+        }
+        return a;
+    }
+    function gambar() {
+        pintas.innerHTML = '';
+        const grup = (judul, data, bintangnya) => {
+            const g = document.createElement('div'); g.className = 'hs-grup';
+            const l = document.createElement('p'); l.className = 'hs-group-label'; l.textContent = judul; g.appendChild(l);
+            data.forEach(x => g.appendChild(baris(x, bintangnya)));
+            pintas.appendChild(g);
+        };
+        if (fav.length) grup('FAVORIT', fav, true);
+        const lain = terakhir.filter(x => !(aktif && x.h === kunci(aktif))).slice(0, 4);
+        if (lain.length) grup('TERAKHIR DIBUKA', lain, false);
+    }
+    pasangBintang(); gambar();
+    if (cari) cari.addEventListener('input', () => { pintas.style.display = cari.value.trim() ? 'none' : ''; });
+
+    // ===== 6. Sidebar diciutkan jadi ikon (desktop) =====
+    isi.querySelectorAll('.hs-link > span, .hs-toggle > span').forEach(sp => {
+        Array.from(sp.childNodes).forEach(n => {
+            if (n.nodeType === 3 && n.textContent.trim()) {
+                const w = document.createElement('span'); w.className = 'hs-t'; w.textContent = n.textContent.trim();
+                sp.replaceChild(w, n);
+            }
+        });
+    });
+    isi.querySelectorAll('.hs-link, .hs-toggle').forEach(el => { const t = el.querySelector('.hs-t'); if (t && !el.title) el.title = t.textContent; });
+    const tutup = document.getElementById('home-sidebar-close');
+    if (tutup) {
+        const m = document.createElement('button');
+        m.type = 'button'; m.id = 'home-sidebar-mini'; m.title = 'Ciutkan jadi ikon (Ctrl+B)'; m.setAttribute('aria-label', 'Ciutkan menu');
+        m.innerHTML = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 17l-5-5 5-5M20 17l-5-5 5-5"/></svg>';
+        tutup.parentNode.insertBefore(m, tutup);
+        const atur = v => { document.body.classList.toggle('hs-mini', v); tulis('mini', v); };
+        m.addEventListener('click', () => atur(!document.body.classList.contains('hs-mini')));
+        if (window.innerWidth >= 1024 && baca('mini', false)) document.body.classList.add('hs-mini');
+        // klik menu bertingkat saat mode ikon: lebarkan sidebar dulu
+        nav.addEventListener('click', e => {
+            if (document.body.classList.contains('hs-mini') && e.target.closest('.hs-toggle')) atur(false);
+        });
+        document.addEventListener('keydown', e => {
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'b' && window.innerWidth >= 1024) {
+                e.preventDefault(); atur(!document.body.classList.contains('hs-mini'));
+            }
+        });
+    }
 })();
 </script>

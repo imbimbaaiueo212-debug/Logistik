@@ -1,0 +1,236 @@
+@extends('layouts.panel')
+
+@section('title', 'Rekap Penjualan')
+
+@section('content')
+@include('partials.page-header', [
+    'title'     => 'Rekap Penjualan ' . $labelTotal,
+    'subtitle'  => ! empty($arsip)
+        ? 'Rekap tersimpan: angka dibekukan saat rekap dibuat, tidak berubah walau ada order baru.'
+        : 'Jumlah penjualan per produk untuk setiap bulan, diambil dari halaman Penjualan Jakarta dan Logistik. Atur filter (termasuk Dari Tanggal - Sampai Tanggal), lalu klik Rekap untuk menyimpannya ke Daftar Rekap.',
+    'back'      => route('penjualan.rekap.tahun'),
+    'backLabel' => 'Daftar Rekap',
+])
+
+@php
+    $inp = 'border border-gray-300 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#E85D2A]/40';
+    $bln = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    $ang = fn ($v) => number_format((float) $v, 0, ',', '.');
+    $fmtQ = fn ($v) => $v ? '<span class="text-green-700 font-semibold">' . number_format($v, 0, ',', '.') . '</span>' : '-';
+    $fmtRata = fn ($v) => $v ? rtrim(rtrim(number_format($v, 1, ',', '.'), '0'), ',') : '-';
+@endphp
+
+@if(session('success'))
+    <div class="mb-3 px-4 py-2 rounded-xl bg-green-50 text-green-700 text-sm">{{ session('success') }}</div>
+@endif
+@if(session('error'))
+    <div class="mb-3 px-4 py-2 rounded-xl bg-red-50 text-red-700 text-sm">{{ session('error') }}</div>
+@endif
+
+@if(! empty($arsip))
+<div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-wrap items-center gap-3">
+    <div>
+        <div class="font-bold text-[#1B2A4A]">{{ $arsip->nama }}</div>
+        <div class="text-xs text-gray-500">{{ $namaSumber }} &middot; dibuat {{ \Carbon\Carbon::parse($arsip->created_at)->format('d/m/Y H:i') }} &middot; {{ count($baris) }} produk</div>
+    </div>
+    <span class="ml-auto flex items-center gap-2">
+        <a href="{{ route('penjualan.rekap.arsip.pdf', $arsip->id) }}" target="_blank" class="bg-[#E85D2A] text-white px-4 py-2 rounded-xl text-sm">Unduh PDF</a>
+        <a href="{{ route('penjualan.rekap.arsip.excel', $arsip->id) }}" class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">Unduh Excel</a>
+        <form method="POST" action="{{ route('penjualan.rekap.arsip.hapus', $arsip->id) }}" onsubmit="return confirm('Hapus rekap ini?')">
+            @csrf @method('DELETE')
+            <button class="px-4 py-2 rounded-xl text-sm border border-red-200 text-red-600">Hapus</button>
+        </form>
+    </span>
+</div>
+@else
+<form method="GET" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 mb-4">
+    @php
+        $tglDari = ! empty($dariTgl) ? $dariTgl : sprintf('%04d-%02d-01', $tahun, $dari);
+        $tglSampai = ! empty($sampaiTgl) ? $sampaiTgl : date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $tahun, $sampai)));
+        $lbl = 'block text-[11px] font-semibold text-gray-500 mb-1';
+    @endphp
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-x-3 gap-y-3">
+        <div>
+            <label class="{{ $lbl }}">Dari tanggal</label>
+            <input type="date" name="dari_tgl" value="{{ $tglDari }}" class="{{ $inp }} w-full">
+        </div>
+        <div>
+            <label class="{{ $lbl }}">Sampai tanggal</label>
+            <input type="date" name="sampai_tgl" value="{{ $tglSampai }}" class="{{ $inp }} w-full">
+        </div>
+        <div>
+            <label class="{{ $lbl }}">Sumber</label>
+            <select name="sumber" class="{{ $inp }} w-full">
+                <option value="">Semua (Jakarta + Logistik)</option>
+                <option value="jakarta" @selected($sumber === 'jakarta')>Jakarta (semua rumah)</option>
+                <option value="logistik" @selected($sumber === 'logistik')>Logistik (semua vendor)</option>
+                @foreach($sumberList as $k => $def)
+                    <option value="{{ $k }}" @selected($sumber === $k)>{{ $def['label'] }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div>
+            <label class="{{ $lbl }}">Status order</label>
+            <select name="status" class="{{ $inp }} w-full">
+                <option value="dibayar" @selected(($statusPilih ?? $status) === 'dibayar')>Hanya yang sudah dibayar</option>
+                <option value="excel" @selected(($statusPilih ?? $status) === 'excel')>Seperti Excel stok (dibayar + on-hold / cancel-request Logistik di Shop)</option>
+                <option value="semua" @selected(($statusPilih ?? $status) === 'semua')>Semua order (termasuk belum bayar)</option>
+            </select>
+        </div>
+        <div>
+            <label class="{{ $lbl }}">Tanggal yang dipakai</label>
+            <select name="tanggal" class="{{ $inp }} w-full">
+                <option value="bayar" @selected($tanggal === 'bayar')>Tanggal bayar</option>
+                <option value="pesan" @selected($tanggal === 'pesan')>Tanggal pesan</option>
+            </select>
+        </div>
+        <div>
+            <label class="{{ $lbl }}">Kategori</label>
+            <select name="kategori" class="{{ $inp }} w-full">
+                <option value="">Semua kategori</option>
+                @foreach($kategoriList as $k) <option value="{{ $k }}" @selected($fKategori === $k)>{{ $k }}</option> @endforeach
+            </select>
+        </div>
+        <div>
+            <label class="{{ $lbl }}">Jenis</label>
+            <select name="jenis" class="{{ $inp }} w-full">
+                <option value="">Semua jenis</option>
+                @foreach($jenisList as $j) <option value="{{ $j }}" @selected($fJenis === $j)>{{ $j }}</option> @endforeach
+            </select>
+        </div>
+        <div>
+            <label class="{{ $lbl }}">Sub kategori</label>
+            <select name="sub_kategori" class="{{ $inp }} w-full">
+                <option value="">Semua sub kategori</option>
+                @foreach($subList as $sk) <option value="{{ $sk }}" @selected($fSub === $sk)>{{ $sk }}</option> @endforeach
+            </select>
+        </div>
+        <div>
+            <label class="{{ $lbl }}">SKU / Label</label>
+            <input type="text" name="label" value="{{ $fLabel }}" placeholder="mis. B1A" class="{{ $inp }} w-full">
+        </div>
+        <div class="md:col-span-3">
+            <label class="{{ $lbl }}">Cari</label>
+            <input type="text" name="cari" value="{{ $cari }}" placeholder="cari label / SKU / nama produk" class="{{ $inp }} w-full">
+        </div>
+    </div>
+    <div class="mt-3 flex flex-wrap items-center gap-3">
+        <button class="bg-[#162749] text-white px-5 py-2 rounded-xl text-sm">Terapkan</button>
+        <a href="{{ route('penjualan.rekap') }}" class="text-sm text-gray-500">Reset</a>
+        <span class="text-xs text-gray-500">{{ count($baris) }} produk &middot; {{ $namaSumber }}</span>
+        <span class="ml-auto flex items-center gap-2">
+            <a href="{{ route('penjualan.rekap.pdf', request()->query()) }}" target="_blank" class="bg-[#E85D2A] text-white px-4 py-2 rounded-xl text-sm">Unduh PDF</a>
+            <a href="{{ route('penjualan.rekap.excel', request()->query()) }}" class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">Unduh Excel</a>
+        </span>
+    </div>
+</form>
+
+<form method="POST" action="{{ route('penjualan.rekap.simpan') }}" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-wrap items-center gap-3">
+    @csrf
+    @foreach(request()->query() as $k => $v)
+        @if(is_array($v))
+            @foreach($v as $vv) <input type="hidden" name="{{ $k }}[]" value="{{ $vv }}"> @endforeach
+        @else
+            <input type="hidden" name="{{ $k }}" value="{{ $v }}">
+        @endif
+    @endforeach
+    <div class="text-sm text-gray-600">Rekap yang akan dibuat: <b>{{ $labelTotal }}</b> &middot; {{ count($baris) }} produk &middot; {{ $namaSumber }}</div>
+    <input type="text" name="nama_rekap" maxlength="190" placeholder="Nama rekap (boleh dikosongkan)" class="{{ $inp }} flex-1 min-w-[220px]">
+    <button class="bg-[#E85D2A] text-white px-6 py-2 rounded-xl text-sm font-semibold" onclick="return confirm('Buat rekap dari data yang tampil sekarang? Angkanya akan dibekukan.')">Rekap</button>
+</form>
+@endif
+
+<div class="bg-white rounded-xl border border-gray-100 px-4 py-2 mb-2 text-[11px] text-gray-600 leading-relaxed">
+    <b>Cara membaca angka:</b><br>
+    <span class="text-green-700"><b>angka hijau</b> = jumlah terjual (qty order &times; Isi di Master Produk).</span><br>
+    <span class="text-blue-700"><b>Rp</b> (biru, kecil di bawah qty) = nilai penjualan (qty &times; harga jual item order).</span><br>
+    Kolom <b>Total</b> = total qty dengan Rp di bawahnya. Baris <b>Total</b> di bawah dihitung dari semua produk yang tampil.<br>
+    <span class="text-gray-600">Order dengan Nama Unit <b>Stokis Jakarta Aktif / Pasif</b> (di Jakarta maupun Logistik) tidak dihitung (hanya transfer stok gudang).</span><br>
+    <span class="text-gray-600">Sumber <b>Jakarta DLC</b> (transfer ke biMBA DLC) dan <b>Jakarta EBT / INV / BSS</b> tidak ikut pilihan Semua; hanya tampil bila dipilih sendiri pada filter Sumber. Stokis Pasif Sragen (SGN) selalu ikut.</span><br>
+    @if(($statusPilih ?? '') === 'excel')
+        <span class="text-purple-700"><b>Mode Excel stok</b>: selain order yang sudah dibayar, ikut dihitung order Logistik dari biMBA Shop yang berstatus on-hold atau cancel-request dan belum ada di tabel (transfer Stokis Jakarta tetap tidak dihitung). DLC tidak dihitung sama sekali. Penyesuaian dari Excel (Staterkit dan penjualan di luar aplikasi) ikut dijumlahkan bila sudah diisi (<a href="{{ route('penjualan.rekap.staterkit', ['tahun' => $tahun, 'bulan' => $bulanSatu ?: $dari]) }}" class="underline font-semibold">isi / impor penyesuaian</a>).</span><br>
+    @endif
+    @if(! empty($sampaiTgl))
+        <span class="text-blue-700"><b>Sampai tanggal {{ \Carbon\Carbon::parse($sampaiTgl)->format('d/m/Y') }}</b>: order sesudah tanggal ini tidak dihitung.</span><br>
+    @endif
+    @if($status === 'dibayar')
+        <b class="text-orange-600">Hanya order yang sudah dibayar yang dihitung</b> (status pembayaran SUCCESS, SETTLED, MANUAL, LICENSI atau DEPOSIT; pesanan cancelled, failed, refunded tidak dihitung; on-hold tetap dihitung).
+        Tidak dihitung: {{ $ang($tidakOrder) }} order, {{ $ang($tidakQty) }} qty.
+    @else
+        <b class="text-orange-600">Semua order dihitung</b>, termasuk yang belum dibayar, batal, atau refund.
+    @endif
+</div>
+
+<div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-auto" style="max-height: 72vh;">
+    <table class="min-w-full text-xs">
+        <thead class="bg-gray-50 text-gray-600 sticky top-0 z-10">
+            <tr>
+                <th class="px-2 py-2 text-left">No</th>
+                <th class="px-2 py-2 text-left">Label</th>
+                <th class="px-2 py-2 text-left">Nama Produk</th>
+                <th class="px-2 py-2 text-left">Kategori</th>
+                <th class="px-2 py-2 text-left">Jenis</th>
+                @foreach($kolBulan as $m) <th class="px-2 py-2 text-right">{{ $dari === $sampai ? $namaBulan[$m] : $bln[$m - 1] }}</th> @endforeach
+                <th class="px-2 py-2 text-right bg-gray-100">Total<br>Qty &amp; Rupiah</th>
+                <th class="px-2 py-2 text-right bg-gray-100">Rata-rata</th>
+            </tr>
+        </thead>
+        <tbody>
+        @forelse($baris as $i => $b)
+            <tr class="border-t border-gray-100">
+                <td class="px-2 py-1.5">{{ $i + 1 }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap font-medium">{{ $b['label'] }}</td>
+                <td class="px-2 py-1.5">{{ $b['nama'] }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">{{ $b['kategori'] ?: '-' }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">{{ $b['jenis'] ?: '-' }}</td>
+                @foreach($kolBulan as $m)
+                    <td class="px-2 py-1.5 text-right whitespace-nowrap {{ ($b['bulan'][$m] ?? 0) ? '' : 'text-gray-300' }}">
+                        {!! $fmtQ($b['bulan'][$m] ?? 0) !!}
+                        @if(($b['bulan'][$m] ?? 0) && ($b['rp'][$m] ?? 0))
+                            <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($b['rp'][$m]) }}</div>
+                        @endif
+                    </td>
+                @endforeach
+                <td class="px-2 py-1.5 text-right whitespace-nowrap font-semibold bg-gray-50">{!! $fmtQ($b['total']) !!}
+                    @if($b['nilai'])
+                        <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($b['nilai']) }}</div>
+                    @endif
+                </td>
+                <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{!! $b['rata'] ? '<span class="text-green-700 font-semibold">' . $fmtRata($b['rata']) . '</span>' : '-' !!}
+                    @if($b['rata'])
+                        <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($b['rp_rata']) }}</div>
+                    @endif
+                </td>
+            </tr>
+        @empty
+            <tr><td colspan="{{ 7 + count($kolBulan) }}" class="px-3 py-8 text-center text-gray-400">Belum ada penjualan untuk {{ $labelTotal }}.</td></tr>
+        @endforelse
+        </tbody>
+        @if(count($baris))
+        <tfoot class="bg-gray-50 font-semibold sticky bottom-0">
+            <tr class="border-t border-gray-300">
+                <td colspan="5" class="px-2 py-2 text-right">Total</td>
+                @foreach($kolBulan as $m)
+                    <td class="px-2 py-2 text-right whitespace-nowrap">
+                        {!! $fmtQ($totalBulan[$m]) !!}
+                        @if($totalBulan[$m])
+                            <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($totalRp[$m]) }}</div>
+                        @endif
+                    </td>
+                @endforeach
+                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{!! $fmtQ(array_sum($totalBulan)) !!}
+                    @if($totalNilai)
+                        <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($totalNilai) }}</div>
+                    @endif
+                </td>
+                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{!! $jumlahRata ? '<span class="text-green-700 font-semibold">' . $fmtRata($jumlahRata) . '</span>' : '-' !!}
+                    @if($jumlahRata)
+                        <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($totalRpRata) }}</div>
+                    @endif
+                </td>
+            </tr>
+        </tfoot>
+        @endif
+    </table>
+</div>
+@endsection

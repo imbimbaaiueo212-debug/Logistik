@@ -69,6 +69,8 @@ class Product extends Model
         'sku',
         'label',
         'satuan',
+        'satuan_jual',
+        'isi_supplier',
         'berat_satuan',
         'isi',
         'harga_beli',
@@ -88,6 +90,30 @@ class Product extends Model
         'harga_jual_penyesuaian'
 
     ];
+
+    /** Rekap Master Produk: sembunyikan produk yang item-nya sudah dihapus (baris & riwayatnya tetap ada). */
+    public function scopeRekap($q)
+    {
+        static $ada = null;
+        $ada ??= \Illuminate\Support\Facades\Schema::hasColumn('products', 'item_dihapus_pada');
+
+        $q = $ada ? $q->whereNull('item_dihapus_pada') : $q;
+
+        // produk baru yang belum di-ACC Jual belum masuk Rekap / Master Produk
+        static $acc = null;
+        $acc ??= \Illuminate\Support\Facades\Schema::hasColumn('products', 'belum_acc');
+
+        return $acc ? $q->where('belum_acc', false) : $q;
+    }
+
+    /** Seperti rekap(), tetapi termasuk produk baru yang belum di-ACC (dipakai Input Manual Penyesuaian Harga). */
+    public function scopeRekapTermasukBaru($q)
+    {
+        static $ada = null;
+        $ada ??= \Illuminate\Support\Facades\Schema::hasColumn('products', 'item_dihapus_pada');
+
+        return $ada ? $q->whereNull('item_dihapus_pada') : $q;
+    }
 
     protected $appends = [
         'harga_beli_per_satuan',
@@ -184,6 +210,14 @@ public function barisHargaTerakhir()
         return null;
     }
     return $this->penyesuaianRows->firstWhere('batch_id', $this->harga_batch_id);
+}
+
+/** Baris Penyesuaian Harga terbaru yang memuat produk ini (walau batchnya belum di-ACC), untuk tahu supplier-nya. */
+public function barisBatchTerakhir()
+{
+    return $this->hasOne(\App\Modules\Master\Models\PenyesuaianHarga::class, 'product_id')
+        ->whereHas('batch', fn ($q) => $q->where('status', '!=', \App\Modules\Master\Models\PenyesuaianHargaBatch::DITOLAK))
+        ->latestOfMany('id');
 }
 
 public function hargaBatch()

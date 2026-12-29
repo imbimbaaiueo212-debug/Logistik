@@ -27,23 +27,49 @@ class ManualModulOrderController extends Controller
     {
         $query = ManualModulOrder::query();
 
+        // Filter mengikuti kolom tabel: ID Manual, ID Pesan, Nama Unit, Cabang, SKU/Label, Status Bayar,
+        // Status biMBAShop, Status, Payment Channel, Order Date.
+        if ($request->filled('manual_id')) {
+            // kolom "ID Manual" di tabel = MM-{id 5 digit}; boleh diketik "MM-00005", "00005" atau "5"
+            $angka = ltrim(preg_replace('/\D/', '', (string) $request->manual_id), '0');
+            if ($angka !== '') {
+                $query->where('id', (int) $angka);
+            } else {
+                $query->where('manual_id', 'like', '%' . trim($request->manual_id) . '%');
+            }
+        }
         if ($request->filled('order_id')) {
-            $query->where('order_id', 'like', '%' . $request->order_id . '%');
+            $query->where('order_id', 'like', '%' . trim($request->order_id) . '%');
         }
         if ($request->filled('customer_name')) {
-            $query->where('customer_name', 'like', '%' . $request->customer_name . '%');
+            $query->where('customer_name', 'like', '%' . trim($request->customer_name) . '%');
         }
-        if ($request->filled('product_name')) {
-            $query->where('product_name', 'like', '%' . $request->product_name . '%');
+        if ($request->filled('billing_last_name')) {
+            $cab = trim((string) $request->billing_last_name);
+            $query->where(function ($w) use ($cab) {
+                $w->where('billing_last_name', 'like', '%' . $cab . '%')
+                  ->orWhere('billing_last_name', 'like', '%' . ltrim($cab, '0') . '%');
+            });
         }
         if ($request->filled('product_sku')) {
-            $query->where('product_sku', 'like', '%' . $request->product_sku . '%');
+            // tabel menampilkan label + JKTP untuk order pasif (B1BJKTP); yang disimpan hanya label (B1B)
+            $sku = preg_replace('/JKTP$/i', '', trim((string) $request->product_sku));
+            $query->where('product_sku', 'like', '%' . $sku . '%');
         }
         if ($request->filled('grup')) {
             $query->where('grup', $request->grup);
         }
         if ($request->filled('status')) {
             $query->where('status', $request->status);
+        }
+        if ($request->filled('pic')) {
+            $query->where('pic', $request->pic);
+        }
+        if ($request->filled('status_bayar')) {
+            $query->where('status_bayar', $request->status_bayar);
+        }
+        if ($request->filled('status_bimbashop')) {
+            $query->where('status_bimbashop', $request->status_bimbashop);
         }
         if ($request->filled('payment_method')) {
             $query->where('payment_method', $request->payment_method);
@@ -64,12 +90,53 @@ class ManualModulOrderController extends Controller
             ->paginate($perPage)
             ->appends($request->query());
 
+        // Qty di tabel = jumlah SET. Paket = Set / Isi (isi biMBA Shop di Produk Master / Rekap Produk).
+        $ids    = $manualOrders->pluck('product_id')->filter()->unique()->values()->all();
+        $labels = $manualOrders->filter(fn ($o) => empty($o->product_id) && trim((string) $o->product_sku) !== '')
+            ->pluck('product_sku')->map(fn ($v) => trim((string) $v))->unique()->values()->all();
+        $produk = \App\Modules\Master\Models\Product::query()
+            ->where(function ($q) use ($ids, $labels) {
+                if ($ids) {
+                    $q->whereIn('id', $ids);
+                }
+                if ($labels) {
+                    $q->orWhereIn('label', $labels)->orWhereIn('sku', $labels);
+                }
+            })->get(['id', 'label', 'sku', 'isi']);
+        $isiById    = $produk->pluck('isi', 'id');
+        $isiByLabel = [];
+        foreach ($produk as $p) {
+            foreach ([$p->label, $p->sku] as $k) {
+                $k = strtoupper(trim((string) $k));
+                if ($k !== '' && ! isset($isiByLabel[$k])) {
+                    $isiByLabel[$k] = $p->isi;
+                }
+            }
+        }
+        foreach ($manualOrders as $o) {
+            $isi = ! empty($o->product_id) ? ($isiById[$o->product_id] ?? null) : null;
+            $isi ??= $isiByLabel[strtoupper(trim((string) $o->product_sku))] ?? null;
+            $isi = (int) $isi > 0 ? (int) $isi : null;
+            $o->setAttribute('isi_produk', $isi);
+            $o->setAttribute('paket_hitung', $isi ? ((int) $o->qty) / $isi : null);
+        }
+
         $grups = ManualModulOrder::select('grup')
             ->whereNotNull('grup')
             ->where('grup', '!=', '')
             ->distinct()
             ->orderBy('grup')
             ->pluck('grup');
+
+        // Pilihan dropdown diambil dari isi tabel, jadi hanya nilai yang benar-benar ada.
+        $opsi = fn (string $kolom) => ManualModulOrder::query()
+            ->whereNotNull($kolom)->where($kolom, '!=', '')
+            ->distinct()->orderBy($kolom)->pluck($kolom);
+        $statusList      = $opsi('status');
+        $statusBayarList = $opsi('status_bayar');
+        $statusBimbaList = $opsi('status_bimbashop');
+        $paymentList     = $opsi('payment_method');
+        $picList         = \Illuminate\Support\Facades\Schema::hasColumn('manual_modul_orders', 'pic') ? $opsi('pic') : collect();
 
         $mismatchMap = UnitNamaMismatch::where('is_resolved', false)
             ->get()
@@ -83,8 +150,60 @@ class ManualModulOrderController extends Controller
         return view('ordermanual::order-manual.modul.manual-index', compact(
             'manualOrders',
             'grups',
-            'mismatchMap'
+            'mismatchMap',
+            'statusList',
+            'statusBayarList',
+            'statusBimbaList',
+            'paymentList',
+            'picList'
         ));
+    }
+
+    /**
+     * Simpan PIC dari kotak isian di tabel (otomatis saat kotak ditinggalkan).
+     * PIC hanya bisa diisi SEKALI: bila sudah ada isinya, permintaan ditolak dan tidak ada jalur ubah.
+     */
+    public function simpanPic(Request $request, $id)
+    {
+        $nama = trim(preg_replace('/\s+/', ' ', (string) $request->input('pic')));
+        if ($nama === '' || mb_strlen($nama) > 100) {
+            return response()->json(['ok' => false, 'pesan' => 'Nama PIC wajib diisi (maksimal 100 huruf).'], 422);
+        }
+        if (! Schema::hasColumn('manual_modul_orders', 'pic')) {
+            return response()->json(['ok' => false, 'pesan' => 'Kolom PIC belum ada. Jalankan php artisan migrate.'], 500);
+        }
+
+        $order = ManualModulOrder::findOrFail($id);
+
+        // atomik: hanya berhasil bila PIC masih kosong
+        $berhasil = ManualModulOrder::where('id', $order->id)
+            ->where(function ($q) {
+                $q->whereNull('pic')->orWhere('pic', '');
+            })
+            ->update(['pic' => $nama]);
+
+        if (! $berhasil) {
+            return response()->json([
+                'ok'    => false,
+                'pesan' => 'PIC sudah terisi dan tidak bisa diubah.',
+                'pic'   => (string) ManualModulOrder::where('id', $order->id)->value('pic'),
+            ], 409);
+        }
+
+        return response()->json(['ok' => true, 'pic' => $nama]);
+    }
+
+    /** Tandai SKU/Label sudah dicopy. Hanya bisa menambah tanda; tanda tidak pernah dihapus/diubah. */
+    public function tandaiSkuDicopy($id)
+    {
+        if (! Schema::hasColumn('manual_modul_orders', 'sku_dicopy_at')) {
+            return response()->json(['ok' => false, 'pesan' => 'Kolom belum ada. Jalankan php artisan migrate.'], 500);
+        }
+
+        ManualModulOrder::findOrFail($id);
+        ManualModulOrder::where('id', $id)->whereNull('sku_dicopy_at')->update(['sku_dicopy_at' => now()]);
+
+        return response()->json(['ok' => true]);
     }
 
     public function manualCreate()

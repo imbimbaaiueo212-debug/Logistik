@@ -27,7 +27,9 @@ Route::prefix('import')
 
         // Bimbashop
         Route::get('/bimbashop', [BimbashopImportController::class, 'bimbashop'])->name('bimbashop');
+        Route::get('/bimbashop/export', [BimbashopImportController::class, 'bimbashopExport'])->name('bimbashop.export');
         Route::post('/bimbashop', [BimbashopImportController::class, 'bimbashopStore'])->name('bimbashop.store');
+        Route::post('/bimbashop/sinkron', [BimbashopImportController::class, 'bimbashopSinkron'])->name('bimbashop.sinkron');
         Route::get('/bimbashop/{id}/edit', [BimbashopImportController::class, 'bimbashopEdit'])->name('bimbashop.edit');
         Route::put('/bimbashop/{id}', [BimbashopImportController::class, 'bimbashopUpdate'])->name('bimbashop.update');
         Route::delete('/bimbashop/{id}', [BimbashopImportController::class, 'bimbashopDestroy'])->name('bimbashop.destroy');
@@ -35,6 +37,7 @@ Route::prefix('import')
         // Casdana
         Route::get('/casdana', [CasdanaImportController::class, 'casdana'])->name('casdana');
         Route::post('/casdana', [CasdanaImportController::class, 'casdanaStore'])->name('casdana.store');
+        Route::post('/casdana/sinkron', [CasdanaImportController::class, 'casdanaSinkron'])->name('casdana.sinkron');
         Route::get('/casdana/{id}/edit', [CasdanaImportController::class, 'casdanaEdit'])->name('casdana.edit');
         Route::put('/casdana/{id}', [CasdanaImportController::class, 'casdanaUpdate'])->name('casdana.update');
         Route::delete('/casdana/{id}', [CasdanaImportController::class, 'casdanaDestroy'])->name('casdana.destroy');

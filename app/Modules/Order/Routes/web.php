@@ -12,6 +12,8 @@ use App\Modules\Order\Http\Controllers\RealisasiLogistikPasifController;
 use App\Modules\Order\Http\Controllers\OrderKategoriController;
 use App\Modules\Order\Http\Controllers\OrderMenuController;
 use App\Modules\Order\Http\Controllers\PenjualanController;
+use App\Modules\Order\Http\Controllers\RekapPenjualanController;
+use App\Modules\Order\Http\Controllers\StatusSyncController;
 use App\Modules\Order\Http\Controllers\RealisasiAktifController;
 use App\Modules\Order\Http\Controllers\RealisasiPasifController;
 use App\Modules\Order\Http\Controllers\RealisasiLogistikAktifController;
@@ -209,5 +211,29 @@ Route::prefix('penjualan')
     ->group(function () {
         Route::get('/jakarta',  [PenjualanController::class, 'jakarta'])->name('jakarta');
         Route::post('/jakarta/sync', [PenjualanController::class, 'syncJakartaSemua'])->name('jakarta.sync');
+        Route::post('/jakarta/sync-batch', [PenjualanController::class, 'syncJakartaBatch'])->name('jakarta.sync-batch');
         Route::get('/logistik', [PenjualanController::class, 'logistik'])->name('logistik');
+        Route::post('/logistik/sync-batch', [PenjualanController::class, 'syncLogistikBatch'])->name('logistik.sync-batch');
+        Route::get('/rekap/tahun', [RekapPenjualanController::class, 'daftarTahun'])->name('rekap.tahun');
+        // Persetujuan admin: on-hold dibayar wallet/cod/LICENSI -> status sync Proses (status biMBA Shop tidak berubah)
+        Route::post('/status-sync/proses', [StatusSyncController::class, 'proses'])->middleware('admin')->name('status-sync.proses');
+        Route::get('/status-sync/daftar', [StatusSyncController::class, 'daftar'])->middleware('admin')->name('status-sync.daftar');
+        Route::post('/status-sync/proses-semua', [StatusSyncController::class, 'prosesSemua'])->middleware('admin')->name('status-sync.proses-semua');
+        Route::get('/status-sync/export', [StatusSyncController::class, 'export'])->middleware('admin')->name('status-sync.export');
+        Route::post('/status-sync/import', [StatusSyncController::class, 'import'])->middleware('admin')->name('status-sync.import');
+        Route::post('/status-sync/batalkan', [StatusSyncController::class, 'batalkan'])->middleware('admin')->name('status-sync.batalkan');
+        Route::get('/rekap', [RekapPenjualanController::class, 'index'])->name('rekap');
+        Route::post('/rekap/simpan', [RekapPenjualanController::class, 'simpan'])->name('rekap.simpan');
+        Route::get('/rekap/arsip/{id}', [RekapPenjualanController::class, 'arsip'])->whereNumber('id')->name('rekap.arsip');
+        Route::get('/rekap/arsip/{id}/pdf', [RekapPenjualanController::class, 'arsipPdf'])->whereNumber('id')->name('rekap.arsip.pdf');
+        Route::get('/rekap/arsip/{id}/excel', [RekapPenjualanController::class, 'arsipExcel'])->whereNumber('id')->name('rekap.arsip.excel');
+        Route::delete('/rekap/arsip/{id}', [RekapPenjualanController::class, 'arsipHapus'])->whereNumber('id')->name('rekap.arsip.hapus');
+        Route::get('/rekap/pdf', [RekapPenjualanController::class, 'pdf'])->name('rekap.pdf');
+        Route::get('/rekap/excel', [RekapPenjualanController::class, 'excel'])->name('rekap.excel');
+        Route::get('/rekap/banding', [RekapPenjualanController::class, 'banding'])->name('rekap.banding');
+        Route::post('/rekap/banding', [RekapPenjualanController::class, 'bandingProses'])->name('rekap.banding.proses');
+        Route::get('/rekap/staterkit', [RekapPenjualanController::class, 'staterkit'])->name('rekap.staterkit');
+        Route::post('/rekap/staterkit', [RekapPenjualanController::class, 'staterkitSimpan'])->name('rekap.staterkit.simpan');
+        Route::post('/rekap/staterkit/impor', [RekapPenjualanController::class, 'staterkitImpor'])->name('rekap.staterkit.impor');
+        Route::delete('/rekap/staterkit/{id}', [RekapPenjualanController::class, 'staterkitHapus'])->name('rekap.staterkit.hapus');
     });

@@ -1,0 +1,24 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        if (Schema::hasTable('purchase_orders') && ! Schema::hasColumn('purchase_orders', 'quotation_id')) {
+            Schema::table('purchase_orders', function (Blueprint $t) {
+                $t->unsignedBigInteger('quotation_id')->nullable()->index();
+            });
+        }
+    }
+
+    public function down(): void
+    {
+        if (Schema::hasColumn('purchase_orders', 'quotation_id')) {
+            Schema::table('purchase_orders', fn (Blueprint $t) => $t->dropColumn('quotation_id'));
+        }
+    }
+};

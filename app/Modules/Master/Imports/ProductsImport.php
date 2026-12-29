@@ -20,6 +20,44 @@ class ProductsImport implements ToModel, WithStartRow, WithCalculatedFormulas, W
     private int $updated = 0;
     private int $skipped = 0;
 
+    /** Posisi kolom (mulai 0) menurut judul di baris 1: ['kode' => n, 'sku' => n]. Kosong = kolom tidak ada di file. */
+    private array $kolom;
+
+    public function __construct(array $kolom = [])
+    {
+        $this->kolom = $kolom;
+    }
+
+    /** Baca judul kolom baris 1 supaya kolom Kode dan SKU dikenali di mana pun letaknya. */
+    public static function petaKolom(string $path): array
+    {
+        try {
+            $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReaderForFile($path);
+            $reader->setReadDataOnly(true);
+            $reader->setReadFilter(new class implements \PhpOffice\PhpSpreadsheet\Reader\IReadFilter {
+                public function readCell($columnAddress, $row, $worksheetName = ''): bool
+                {
+                    return $row === 1;
+                }
+            });
+            $baris = $reader->load($path)->getSheet(0)->toArray(null, false, false, false)[0] ?? [];
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        $peta = [];
+        foreach ($baris as $i => $judul) {
+            $j = preg_replace('/[^a-z0-9]/', '', strtolower((string) $judul));
+            if (in_array($j, ['kode', 'kodekategori', 'kodeproduk'], true) && ! isset($peta['kode'])) {
+                $peta['kode'] = (int) $i;
+            } elseif (in_array($j, ['sku', 'kodesku'], true) && ! isset($peta['sku'])) {
+                $peta['sku'] = (int) $i;
+            }
+        }
+
+        return $peta;
+    }
+
     public function startRow(): int
     {
         return 2;
@@ -178,6 +216,21 @@ class ProductsImport implements ToModel, WithStartRow, WithCalculatedFormulas, W
             // Tanggal Rilis (Pakai helper baru)
             $tanggalRilis = $parseDate($row[15] ?? null);
 
+            // Kode dan SKU: dari kolom berjudul Kode / SKU bila ada di file
+            $ambil = function (string $nama) use ($row) {
+                if (! isset($this->kolom[$nama])) {
+                    return null;
+                }
+                $v = $row[$this->kolom[$nama]] ?? null;
+                if (is_float($v) && floor($v) == $v) {
+                    $v = (int) $v;
+                }
+                $v = trim((string) $v);
+                return $v === '' ? null : $v;
+            };
+            $kode = $ambil('kode');
+            $sku  = $ambil('sku');
+
             // Category
             $category = null;
             if (!empty($kategoriNama)) {
@@ -197,6 +250,8 @@ class ProductsImport implements ToModel, WithStartRow, WithCalculatedFormulas, W
             $data = [
                 'name'                   => $name,
                 'label'                  => $label,
+                'sku'                    => $sku ?? $label,   // tanpa kolom SKU di file: SKU = label (kode SKU biMBA Shop)
+                'kode'                   => $kode,
                 'jenis'                  => $jenis,
                 'kategori_id'            => $category?->id,
                 'kategori'               => $category?->nama,
@@ -219,6 +274,11 @@ class ProductsImport implements ToModel, WithStartRow, WithCalculatedFormulas, W
             // Produk sudah ada: sel kosong di Excel tidak boleh menimpa data yang ada
             if (!$isNew) {
                 $data = array_filter($data, fn ($v) => $v !== null && $v !== '');
+            }
+
+            // SKU yang sudah terisi tidak ditimpa label kalau file tidak membawa kolom SKU
+            if (!$isNew && $sku === null && !empty($product->sku)) {
+                unset($data['sku']);
             }
 
             $product->fill($data);

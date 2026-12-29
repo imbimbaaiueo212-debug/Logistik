@@ -9,13 +9,13 @@ class SyncShopStatus extends Command
 {
     protected $signature = 'shop:sync-status';
 
-    protected $description = 'Sinkron status order biMBA Shop dengan Casdana: SUCCESS/SETTLED -> processing, on-hold tanpa pembayaran > 24 jam -> cancelled';
+    protected $description = 'Hitung ulang status_shop, status_kasdana dan status_sync di tabel Jakarta & Logistik (status biMBA Shop dan Kasdana TIDAK diubah)';
 
     public function handle(CasdanaStatusSync $sync): int
     {
         $r = $sync->sync();
 
-        $this->info("Casdana sukses: {$r['casdana_sukses']} | -> processing: {$r['order_diubah']} baris | -> cancelled: {$r['order_dibatalkan']} baris");
+        $this->info("Kasdana sukses: {$r['casdana_sukses']} | status sync tabel Jakarta/Logistik diperbarui: {$r['header_diperbarui']} baris");
 
         return self::SUCCESS;
     }

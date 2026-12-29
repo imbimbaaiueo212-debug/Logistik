@@ -16,6 +16,59 @@ use Illuminate\Support\Facades\DB;
 
 class UnitKemitraanUserExportController extends Controller
 {
+
+    /**
+     * Kunci No Cab akun biMBA Shop: (1) billing_last_name; (2) bila kosong/tidak berupa No Cab,
+     * angka di akhir First Name (mis. "PUW biMBA Bukit Cangang 4810" -> 4810), khusus akun unit (role ua*).
+     * Nol di depan diabaikan, titik dipertahankan (1805.1 tidak sama dengan 18051).
+     */
+    public static function kunciCab($v): string
+    {
+        $v = trim((string) $v);
+        if ($v === '') return '';
+        if (str_contains($v, '.')) {
+            [$a, $b] = array_pad(explode('.', $v, 2), 2, '');
+            $a = ltrim($a, '0');
+            $b = rtrim($b, '0');
+            return ($a === '' ? '0' : $a) . ($b === '' ? '' : '.' . $b);
+        }
+        return ltrim($v, '0');
+    }
+
+    private static function cabDiAkhirNama($nama): string
+    {
+        return preg_match('/(\d+(?:\.\d+)?)\s*$/', trim((string) $nama), $m) ? self::kunciCab($m[1]) : '';
+    }
+
+    private static function akunUnit($roles): bool
+    {
+        return (bool) preg_match('/(^|[";:{,\s])ua(_|"|;|,|$)/i', (string) $roles);
+    }
+
+    /** Peta kunci No Cab => koleksi akun Shop (akun role ua* didahulukan). */
+    private static function petaAkunShop($userExports)
+    {
+        $peta = [];
+        foreach ($userExports as $u) {
+            $kunci = [];
+            if (trim((string) $u->billing_last_name) !== '') {
+                $kunci[] = self::kunciCab($u->billing_last_name);
+            }
+            if (self::akunUnit($u->roles)) {
+                $k = self::cabDiAkhirNama($u->first_name);
+                if ($k !== '') $kunci[] = $k;
+            }
+            foreach (array_unique($kunci) as $k) {
+                if ($k !== '' && $k !== '0') $peta[$k][] = $u;
+            }
+        }
+        foreach ($peta as $k => $list) {
+            usort($list, fn ($a, $b) => (int) self::akunUnit($b->roles) <=> (int) self::akunUnit($a->roles));
+            $peta[$k] = collect($list);
+        }
+        return $peta;
+    }
+
     /**
      * Halaman Index Gabungan (Unit Kemitraan + Matching User Export)
      */
@@ -124,10 +177,10 @@ class UnitKemitraanUserExportController extends Controller
     // ==========================
     if ($request->filled('matching_status')) {
 
-        $allCabs = UserExportBimbaShop::query()
-            ->whereRaw("TRIM(billing_last_name) <> ''")
-            ->pluck('billing_last_name')
-            ->map($normCab)->filter()->unique()->values()->all();
+        $allCabs = array_keys(self::petaAkunShop(
+            UserExportBimbaShop::query()->select('ID', 'first_name', 'billing_last_name', 'roles')->get()
+        ));
+        $allCabs = array_map('strval', $allCabs);
 
         if ($request->matching_status === 'ditemukan') {
 
@@ -183,14 +236,13 @@ class UnitKemitraanUserExportController extends Controller
         'billing_address_2',
         'billing_city',
         'billing_state',
-        'billing_postcode'
+        'billing_postcode',
+        'roles'
     )->get();
 
-    // Kunci pencocokan = No Cab (billing_last_name) persis, nol di depan diabaikan.
+    // Kunci pencocokan = No Cab persis (billing_last_name, atau angka di akhir First Name untuk akun role ua*).
     // Tidak memakai pencarian sebagian, jadi 4909 tidak cocok dengan 14909 / 49091.
-    $userByCab = $userExports
-        ->filter(fn ($u) => trim((string) $u->billing_last_name) !== '')
-        ->groupBy(fn ($u) => ltrim(trim((string) $u->billing_last_name), '0'));
+    $userByCab = self::petaAkunShop($userExports);
 
     return view('master::unit_kemitraan_user.index', compact(
         'unitKemitraans',

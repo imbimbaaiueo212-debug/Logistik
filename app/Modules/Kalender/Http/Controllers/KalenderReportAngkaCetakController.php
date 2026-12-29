@@ -5,7 +5,6 @@ namespace App\Modules\Kalender\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Import\Models\BimbashopOrder;
 use App\Modules\Import\Services\ShopMatcher;
-use App\Modules\Import\Services\ShopStatusSync;
 use App\Modules\Kalender\Models\KalenderDlcPesanan;
 use App\Modules\Kalender\Models\KalenderPasifPesanan;
 use App\Modules\Kalender\Models\KalenderSpareManual;
@@ -112,13 +111,8 @@ class KalenderReportAngkaCetakController extends Controller
             ]);
         }
 
-        // On-hold di biMBA Shop yang sudah SETTLED / SUCCESS di Casdana -> processing
+        // Status biMBA Shop tidak lagi dinaikkan otomatis (dibaca apa adanya). Penyesuaian laporan ini ke status sync = tahap 2.
         $dinaikkan = 0;
-        try {
-            $dinaikkan = ShopStatusSync::naikkanOnHold();
-        } catch (\Throwable $e) {
-            Log::error('Report Angka Cetak Kalender: sync on-hold gagal: ' . $e->getMessage());
-        }
 
         $tahun  = KodeKalender::tahun($selectedEdisi);
         $varian = KodeKalender::varian($selectedEdisi);
@@ -227,6 +221,37 @@ class KalenderReportAngkaCetakController extends Controller
         return view('kalender::report-angka-cetak', compact('edisiList', 'selectedEdisi', 'report', 'filter'));
     }
 
+    /** Unduh Report Angka Cetak sebagai PDF (angka sama persis dengan halaman layar). */
+    public function reportAngkaCetakPdf(Request $request)
+    {
+        // Hanya menaikkan batas memori (tidak pernah menurunkan batas bawaan server)
+        $batas = (string) ini_get('memory_limit');
+        $byte  = (int) $batas * (stripos($batas, 'G') !== false ? 1073741824 : (stripos($batas, 'M') !== false ? 1048576 : (stripos($batas, 'K') !== false ? 1024 : 1)));
+        if ($batas !== '-1' && $byte < 1610612736) {
+            @ini_set('memory_limit', '1536M');
+        }
+        @set_time_limit(240);
+
+        try {
+            $tampilan = $this->reportAngkaCetak($request);
+            $data = $tampilan->getData();
+
+            if (empty($data['report'])) {
+                return back()->with('error', 'Pilih edisi terlebih dahulu sebelum mengunduh PDF.');
+            }
+
+            return \Barryvdh\DomPDF\Facade\Pdf::loadView('kalender::report-angka-cetak-pdf', $data)
+                ->setPaper('a4', 'portrait')
+                ->setOptions(['enable_php' => true, 'isPhpEnabled' => true, 'isRemoteEnabled' => false, 'isFontSubsettingEnabled' => true, 'dpi' => 72])
+                ->stream('Report-Angka-Cetak-' . $data['report']['edisi'] . '.pdf');
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response('PDF gagal dibuat: ' . $e->getMessage() . ' [' . basename($e->getFile()) . ':' . $e->getLine() . ']', 500)
+                ->header('Content-Type', 'text/plain; charset=UTF-8');
+        }
+    }
+
     // ------------------------------------------------------------------ biMBA Shop
 
     /**
@@ -255,7 +280,8 @@ class KalenderReportAngkaCetakController extends Controller
                        ->where('status', 'not like', '%refund%');
                 });
             })
-            ->get(['order_id', 'order_date', 'status', 'payment_method', 'billing_first_name', 'billing_last_name', 'billing_company', 'item_sku', 'item_name', 'item_qty']);
+            ->select(['id', 'order_id', 'order_date', 'status', 'payment_method', 'billing_first_name', 'billing_last_name', 'billing_company', 'item_sku', 'item_name', 'item_qty'])
+            ->lazyById(2000);
 
         $baris = $baris->filter(fn ($o) => ShopMatcher::tahunFrom($o->item_sku, $o->item_name) === (string) $tahun);
 

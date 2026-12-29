@@ -28,6 +28,11 @@ trait LogistikPasifRules
      */
     private function cekLogistikPasif($src): array
     {
+        // Order SKU ...-SGN (Sragen) selalu Logistik AKTIF, tidak pernah dipindah ke Pasif
+        if (str_contains(strtoupper((string) ($src->item_sku ?? '')), '-SGN')) {
+            return ['pasif' => false, 'override' => null, 'alasan' => ''];
+        }
+
         $teks = strtolower(trim(implode(' ', [
             (string) $src->billing_first_name,
             (string) $src->billing_last_name,

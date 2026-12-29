@@ -190,7 +190,7 @@
 
                             // Cocokkan No Cab dengan billing_last_name akun biMBA Shop secara persis (nol di depan diabaikan).
                             // Akun hanya ada bila unit punya user mitra; bila tidak ada, tampil "Tidak ditemukan".
-                            $noCabN  = ltrim($noCab, '0');
+                            $noCabN  = \App\Modules\Master\Http\Controllers\UnitKemitraanUserExportController::kunciCab($noCab);
                             $matched = ($noCab === '' || $noCabN === '') ? null : ($userByCab[$noCabN] ?? collect())->first();
                         @endphp
                         <tr>

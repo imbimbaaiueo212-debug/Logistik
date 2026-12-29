@@ -138,8 +138,8 @@
         @if($batch->isMenunggu())
             <div class="mt-3 border-t border-gray-100 pt-3">
                 <div class="text-sm text-gray-700 mb-2">
-                    Harga di Master Product <b>belum berubah</b>. ACC Beli hanya menyetujui harga beli dari percetakan; setelah itu
-                    import menunggu <b>ACC Jual</b> (menu Penyesuaian Harga &rarr; Jual). Harga baru masuk ke Master Product setelah ACC Jual.
+                    Setelah ACC Beli, <b>harga beli langsung masuk</b> ke Master Product (kolom harga beli / NILAI HARGA Supplier). Harga jual <b>tetap harga lama</b>
+                    sampai di-ACC Jual (menu Penyesuaian Harga &rarr; Jual); keduanya berdiri sendiri.
                 </div>
                 @if($belumCocokBatch > 0)
                     <div class="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2 mb-2">
@@ -154,6 +154,39 @@
                             <b class="text-[#E85D2A]">Filter sedang aktif: hanya baris yang tampil yang ikut dipilih.</b>
                         @endif
                     </div>
+                    {{-- ===== Penghitung persentase (tambahan, sementara). Import dokumen & ACC lama tetap berjalan ===== --}}
+                    @if(\Illuminate\Support\Facades\Route::has('penyesuaian-harga.hitung-persen'))
+                    <div class="mb-3 border border-amber-200 bg-amber-50 rounded-xl px-3 py-3">
+                        <div class="text-sm font-semibold text-[#162749] mb-1">Hitung harga beli baru dengan persentase <span class="text-[11px] font-normal text-amber-700">(tambahan, sementara)</span></div>
+                        <div class="text-[11px] text-gray-600 mb-2">Harga beli baru = Harga Beli aplikasi sekarang &times; (1 + persen), lalu dibulatkan. Hasilnya mengisi kolom Harga 2026; setelah itu ACC Beli seperti biasa. Angka dokumen percetakan disimpan dan bisa dikembalikan.</div>
+                        <form method="POST" id="formPersen" action="{{ route('penyesuaian-harga.hitung-persen', $batch->id) }}" class="flex flex-wrap items-end gap-2" onsubmit="return kirimPersen(event)">
+                            @csrf
+                            <div>
+                                <label class="block text-[11px] text-gray-500 mb-0.5">Persentase (%)</label>
+                                <input type="number" step="0.01" name="persen" id="persenInput" placeholder="mis. 10 atau -5" class="{{ $inp }} w-32" required>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] text-gray-500 mb-0.5">Berlaku untuk</label>
+                                <select name="cakupan" id="persenCakupan" class="{{ $inp }}">
+                                    <option value="dicentang">Produk yang dicentang</option>
+                                    <option value="semua">Semua produk di import ini</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] text-gray-500 mb-0.5">Pembulatan</label>
+                                <select name="pembulatan" id="persenBulat" class="{{ $inp }}">
+                                    <option value="100" selected>Rp 100</option>
+                                    <option value="1000">Rp 1.000</option>
+                                    <option value="1">Rp 1</option>
+                                    <option value="0">Tanpa pembulatan</option>
+                                </select>
+                            </div>
+                            <button type="button" id="btnPratinjau" class="bg-white border border-[#162749] text-[#162749] px-4 py-2 rounded-xl text-sm">Pratinjau</button>
+                            <button type="submit" class="bg-amber-600 text-white px-4 py-2 rounded-xl text-sm">Terapkan ke Harga 2026</button>
+                            <button type="submit" formaction="{{ route('penyesuaian-harga.kembalikan-persen', $batch->id) }}" formnovalidate onclick="return confirm('Kembalikan Harga 2026 ke angka dokumen percetakan?')" class="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-xl text-sm">Kembalikan ke harga dokumen</button>
+                        </form>
+                    </div>
+                    @endif
                     <div class="flex flex-wrap gap-4 items-start">
                         <form method="POST" id="formSetujui" action="{{ route('penyesuaian-harga.setujui', $batch->id) }}"
                               onsubmit="return konfirmasiSetujui()" enctype="multipart/form-data"
@@ -187,7 +220,7 @@
             </div>
         @elseif($batch->isMenungguJual())
             <div class="mt-3 border-t border-gray-100 pt-3 text-sm text-blue-800 bg-blue-50 rounded-xl px-3 py-2">
-                ACC Beli sudah selesai{{ $batch->acc_beli_at ? ' pada ' . $batch->acc_beli_at->format('d/m/Y H:i') : '' }}. Harga di Master Product <b>belum berubah</b>,
+                ACC Beli sudah selesai{{ $batch->acc_beli_at ? ' pada ' . $batch->acc_beli_at->format('d/m/Y H:i') : '' }}. Harga beli sudah masuk ke Master Product; harga jual <b>belum berubah</b>,
                 menunggu ACC Jual di menu Penyesuaian Harga &rarr; Jual.
                 <a href="{{ route('penyesuaian-harga-jual.show', $batch->id) }}" class="underline font-medium">Buka halaman Jual</a>
             </div>
@@ -250,7 +283,7 @@
         @if($dokumen->isNotEmpty())
             <button type="button" onclick="bukaSurat()" class="border border-[#162749] text-[#162749] px-4 py-2 rounded-xl text-sm hover:bg-gray-50">{{ $dokumen->count() > 1 ? 'Lihat Surat & Lampiran' : 'Lihat Surat' }}</button>
         @endif
-            <a href="{{ route('penyesuaian-harga.pdf', ['batch' => $batch->id] + request()->query()) }}" target="_blank"
+            <a href="{{ route('penyesuaian-harga.pdf', ['batch' => $batch->id] + request()->query()) }}" target="_blank" id="linkPdf"
        class="bg-[#E85D2A] text-white px-4 py-2 rounded-xl text-sm">Unduh PDF</a>
     </div>
 </form>
@@ -270,6 +303,8 @@
                 <th class="px-3 py-3 text-right">Selisih</th>
                 <th class="px-3 py-3 text-right">Harga 2026<br><span class="normal-case font-normal">Pengajuan Percetakan (Harga Beli Baru)</span></th>
                 <th class="px-3 py-3 text-right">Kenaikan<br><span class="normal-case font-normal">%</span></th>
+                @if($bolehReview)<th class="px-3 py-3 text-right">Pratinjau<br><span class="normal-case font-normal">Beli baru (persen)</span></th>
+                <th class="px-3 py-3 text-right">Selisih Pratinjau<br><span class="normal-case font-normal">Harga 2024 Aplikasi &rarr; Pratinjau</span></th>@endif
                 <th class="px-3 py-3 text-left">Status</th>
             </tr>
         </thead>
@@ -278,14 +313,14 @@
             @forelse($rows as $r)
                 @if($grupSebelum !== $r->grup)
                     @php $grupSebelum = $r->grup; @endphp
-                    <tr class="bg-gray-50"><td colspan="9" class="px-3 py-2 font-semibold text-[#162749]">{{ $r->grup }}</td></tr>
+                    <tr class="bg-gray-50"><td colspan="11" class="px-3 py-2 font-semibold text-[#162749]">{{ $r->grup }}</td></tr>
                 @endif
                 @php
                     $p   = $produk[$r->id] ?? null;
                     $st  = $status[$r->id];
                     $j   = $jual[$r->id];
                     // Setelah dipublikasi, harga beli aplikasi di produk sudah 2026; pakai harga sebelum diubah sebagai pembanding
-                    $beliApp = $p ? ($r->diterapkan_pada ? $r->harga_beli_sebelum : $p->harga_beli) : null;
+                    $beliApp = $p ? $r->hargaBeliLama($p) : null;
                     $app = $beliApp !== null ? (float) $beliApp : null;
                     $h24 = (float) $r->harga_2024;
                     $h26 = (float) $r->harga_2026;
@@ -311,8 +346,16 @@
                     <td class="px-3 py-2 text-right {{ $selisih === null ? 'text-gray-400' : ($selisih == 0 ? 'text-green-700' : 'text-red-700') }}">
                         {{ $selisih === null ? '-' : ($selisih > 0 ? '+' : '') . number_format($selisih, 0, ',', '.') }}
                     </td>
-                    <td class="px-3 py-2 text-right font-semibold">{{ $rp($h26) }}</td>
+                    <td class="px-3 py-2 text-right font-semibold">{{ $rp($h26) }}
+                        @if($r->harga_2026_asli !== null)
+                            <div class="text-[10px] font-normal text-amber-700">dihitung persen; dokumen: {{ $rp((float) $r->harga_2026_asli) }}</div>
+                        @endif
+                    </td>
                     <td class="px-3 py-2 text-right text-gray-500">{{ $pct($naikPdf) }}</td>
+                    @if($bolehReview)
+                        <td class="px-3 py-2 text-right text-amber-700 font-medium pratinjau" data-beli="{{ $bisaPilih && $app !== null ? $app : '' }}">-</td>
+                        <td class="px-3 py-2 text-right selisih-pratinjau text-gray-400">-</td>
+                    @endif
                     <td class="px-3 py-2">
                         <span class="inline-block px-2 py-0.5 rounded-full text-xs {{ $badge[$st][1] }}">{{ $badge[$st][0] }}</span>
                         @if($r->diterapkan_pada)
@@ -325,7 +368,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="9" class="px-3 py-8 text-center text-gray-400">{{ $batch ? 'Tidak ada data.' : 'Belum ada data. Import PDF dari percetakan terlebih dahulu.' }}</td></tr>
+                <tr><td colspan="11" class="px-3 py-8 text-center text-gray-400">{{ $batch ? 'Tidak ada data.' : 'Belum ada data. Import PDF dari percetakan terlebih dahulu.' }}</td></tr>
             @endforelse
         </tbody>
     </table>
@@ -424,9 +467,70 @@
         window.konfirmasiSetujui = function () {
             var n = hitung();
             if (n === 0) { alert('Centang minimal satu produk yang harganya mau diubah.'); return false; }
-            return confirm('ACC Beli untuk ' + n + ' produk terpilih? Harga di Master Product belum berubah, menunggu ACC Jual.');
+            return confirm('ACC Beli untuk ' + n + ' produk terpilih? Harga beli langsung masuk ke Master Product, harga jual tetap lama sampai ACC Jual.');
         };
         hitung();
+        // ---- Penghitung persentase: pratinjau di layar (tidak menyimpan apa pun) ----
+        function rp(n) { return 'Rp ' + Math.round(n).toLocaleString('id-ID'); }
+        function pratinjau() {
+            var persen = parseFloat(document.getElementById('persenInput').value);
+            var bulat = parseInt(document.getElementById('persenBulat').value, 10) || 0;
+            var semuaBaris = document.getElementById('persenCakupan').value === 'semua';
+            document.querySelectorAll('td.pratinjau').forEach(function (td) {
+                var beli = parseFloat(td.dataset.beli);
+                var cek = td.closest('tr').querySelector('.cekBaris');
+                var sel = td.parentNode.querySelector('.selisih-pratinjau');
+                if (isNaN(persen) || isNaN(beli) || (!semuaBaris && !(cek && cek.checked))) {
+                    td.textContent = '-';
+                    if (sel) { sel.textContent = '-'; sel.className = 'px-3 py-2 text-right selisih-pratinjau text-gray-400'; }
+                    return;
+                }
+                var baru = beli * (1 + persen / 100);
+                baru = bulat > 0 ? Math.round(baru / bulat) * bulat : Math.round(baru * 100) / 100;
+                td.textContent = rp(baru);
+                if (sel) {
+                    var d = baru - beli;
+                    var pc = beli > 0 ? (d / beli * 100) : 0;
+                    sel.textContent = (d > 0 ? '+' : (d < 0 ? '-' : '')) + Math.abs(Math.round(d)).toLocaleString('id-ID') + ' (' + (pc > 0 ? '+' : '') + pc.toFixed(2).replace('.', ',') + '%)';
+                    sel.className = 'px-3 py-2 text-right selisih-pratinjau ' + (d > 0 ? 'text-red-700' : (d < 0 ? 'text-green-700' : 'text-gray-500'));
+                }
+            });
+        }
+        if (document.getElementById('persenInput')) ['persenInput', 'persenCakupan', 'persenBulat'].forEach(function (id) {
+            var el = document.getElementById(id); if (el) { el.addEventListener('input', pratinjau); el.addEventListener('change', pratinjau); }
+        });
+        baris().forEach(function (c) { c.addEventListener('change', pratinjau); });
+        if (semua) semua.addEventListener('change', pratinjau);
+        var bp = document.getElementById('btnPratinjau'); if (bp) bp.addEventListener('click', pratinjau);
+        // PDF ikut pratinjau persentase bila persen diisi
+        var lp = document.getElementById('linkPdf');
+        if (lp && document.getElementById('persenInput')) {
+            var hrefAsli = lp.getAttribute('href');
+            lp.addEventListener('click', function () {
+                var persen = document.getElementById('persenInput').value;
+                var u = new URL(hrefAsli, window.location.origin);
+                if (persen !== '') {
+                    u.searchParams.set('persen', persen);
+                    u.searchParams.set('bulat', document.getElementById('persenBulat').value);
+                    u.searchParams.set('cakupan', document.getElementById('persenCakupan').value);
+                    var ids = []; baris().forEach(function (c) { if (c.checked) ids.push(c.value); });
+                    u.searchParams.set('ids', ids.join(','));
+                }
+                lp.setAttribute('href', u.toString());
+                setTimeout(function () { lp.setAttribute('href', hrefAsli); }, 500);
+            });
+        }
+        window.kirimPersen = function (e) {
+            var form = document.getElementById('formPersen');
+            form.querySelectorAll('input[name="ids[]"]').forEach(function (x) { x.remove(); });
+            var cakupan = document.getElementById('persenCakupan').value;
+            var n = 0;
+            if (cakupan === 'dicentang') {
+                baris().forEach(function (c) { if (c.checked) { n++; var h = document.createElement('input'); h.type = 'hidden'; h.name = 'ids[]'; h.value = c.value; form.appendChild(h); } });
+                if (n === 0) { alert('Centang minimal satu produk, atau pilih "Semua produk di import ini".'); return false; }
+            }
+            return confirm('Ganti kolom Harga 2026 ' + (cakupan === 'semua' ? 'SEMUA produk' : n + ' produk terpilih') + ' dengan hasil hitungan persentase? (bisa dikembalikan ke harga dokumen)');
+        };
     })();
 </script>
 @endif

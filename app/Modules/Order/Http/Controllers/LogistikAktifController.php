@@ -26,6 +26,7 @@ class LogistikAktifController extends Controller
 {
     use OrderHelpers;
     use LogistikPasifRules;
+    use \App\Modules\Order\Http\Controllers\Concerns\SyncBatchHelpers;
 
 public function logistikAktif(Request $request)
 {
@@ -143,13 +144,19 @@ public function syncLgFromBimbashop()
     $skipPasif   = 0;
     $dipindahPasif = 0;
     $belumCocok  = [];
+    $errorBatch  = [];
 
     // =====================================================
-    // AMBIL ORDER LOGISTIK  (SKU berakhiran / mengandung "-LG")
+    // AMBIL ORDER LOGISTIK  (SKU mengandung "-LG" atau "-SGN")
     // =====================================================
-    $bimbashopOrders = BimbashopOrder::where('item_sku', 'like', '%-LG%')
-        ->get()
-        ->groupBy('order_id');
+    // Order Sragen (SKU ...-SGN) ikut ditarik ke Logistik Aktif, selain SKU -LG
+    $qOrder = BimbashopOrder::where(function ($w) {
+        $w->where('item_sku', 'like', '%-LG%')->orWhere('item_sku', 'like', '%-SGN%');
+    });
+
+    // Sync per batch (lihat SyncBatchHelpers): hanya sebagian order_id per permintaan
+    $bimbashopOrders = $this->ambilBatchOrder($qOrder);
+    $this->muatCasdanaBatch($bimbashopOrders->keys()->all());
 
     $totalOrder = $bimbashopOrders->count();
 
@@ -157,6 +164,7 @@ public function syncLgFromBimbashop()
     // LOOP ORDER
     // =====================================================
     foreach ($bimbashopOrders as $orderId => $items) {
+        try {
 
         // =================================================
         // CEK ORDER SUDAH ADA
@@ -181,7 +189,7 @@ public function syncLgFromBimbashop()
                 );
 
                 // Stokis PASIF -> bukan Logistik Aktif, akan masuk Logistik Pasif
-                if ($resolved['pasif'] || $this->cekLogistikPasif($src)['pasif']) {
+                if (! str_contains(strtoupper((string) $src->item_sku), '-SGN') && ($resolved['pasif'] || $this->cekLogistikPasif($src)['pasif'])) {
                     $existing->items()->delete();
                     $existing->delete();
                     $dipindahPasif++;
@@ -215,42 +223,38 @@ public function syncLgFromBimbashop()
         // =================================================
         // QUERY CASDANA
         // =================================================
-        $casdana = CasdanaTransaction::where(
-            function ($q) use ($orderId) {
-
-                $q->where(
-                    'invoice_number',
-                    'like',
-                    "%{$orderId}%"
-                )
-                ->orWhere(
-                    'invoice_number',
-                    $orderId
-                );
-
-            }
-        )
-        ->latest('id')
-        ->first();
+        $casdana = $this->cariCasdana($orderId);
 
         // Payment Method wallet / other tidak punya Casdana: boleh masuk bila data lengkap
         $tanpaCasdana = false;
 
         if (!$casdana) {
-            $cek = $this->cekTanpaCasdana($firstItem, false);
+            if (str_contains(strtoupper((string) $firstItem->item_sku), '-SGN')) {
+                // Order Sragen dibayar lewat Shop: boleh masuk tanpa Casdana bila status order sudah dibayar
+                $statusSgn = preg_replace('/^wc-/', '', strtolower(trim((string) $firstItem->status)));
+                if (! in_array($statusSgn, ['completed', 'processing', 'packed', 'shipping', 'shipped', 'on-hold', 'on_hold', 'onhold', 'on hold'], true)) {
+                    $skipCasdana++;
+                    continue;
+                }
 
-            if (! $cek['metode']) {
-                $skipCasdana++;
-                continue;
+                $tanpaCasdana = true;
+                $masukTanpa++;
+            } else {
+                $cek = $this->cekTanpaCasdana($firstItem, false, true);
+
+                if (! $cek['metode']) {
+                    $skipCasdana++;
+                    continue;
+                }
+
+                if (! $cek['lengkap']) {
+                    $skipData[] = "{$orderId} ({$cek['kurang']})";
+                    continue;
+                }
+
+                $tanpaCasdana = true;
+                $masukTanpa++;
             }
-
-            if (! $cek['lengkap']) {
-                $skipData[] = "{$orderId} ({$cek['kurang']})";
-                continue;
-            }
-
-            $tanpaCasdana = true;
-            $masukTanpa++;
         }
 
         // =================================================
@@ -589,7 +593,7 @@ public function syncLgFromBimbashop()
         );
 
         // Stokis PASIF diproses di Logistik Pasif
-        if ($unitLogistik['pasif'] || $this->cekLogistikPasif($firstItem)['pasif']) {
+        if (! str_contains(strtoupper((string) $firstItem->item_sku), '-SGN') && ($unitLogistik['pasif'] || $this->cekLogistikPasif($firstItem)['pasif'])) {
             $skipPasif++;
             continue;
         }
@@ -618,6 +622,7 @@ public function syncLgFromBimbashop()
                 )
             )
         ) ?: $namaUnit;
+        $kirim = mb_substr((string) $kirim, 0, 255);   // kolom kirim VARCHAR(255)
 
         // =====================================================
         // STATUS PENGIRIMAN
@@ -843,7 +848,29 @@ public function syncLgFromBimbashop()
                 $inserted++;
             }
         );
+        } catch (\Throwable $e) {
+            // Satu order bermasalah tidak menghentikan seluruh sync; dicatat lalu dilanjutkan
+            $errorBatch[] = "Order {$orderId}: " . $e->getMessage();
+            \Log::error("Sync LG gagal | order_id={$orderId} | " . $e->getMessage());
+        }
     }
+
+    $this->hasilBatch = [
+        'total'         => $totalOrder,
+        'masuk'         => $inserted,
+        'sudah_ada'     => $skipExists,
+        'tanpa_casdana' => $masukTanpa,
+        'skip_casdana'  => $skipCasdana,
+        'skip_status'   => $skipStatus,
+        'belum_lengkap' => count($skipData),
+        'contoh'        => array_slice($skipData, 0, 10),
+        'unit_diperbarui' => $updatedUnit,
+        'dipindah' => $skipPasif + $dipindahPasif,
+        'error'         => count($errorBatch),
+        'contoh_error'  => array_slice(array_map(fn ($m) => mb_substr($m, 0, 300), $errorBatch), 0, 5),
+        'terakhir'      => $this->batchTerakhir,
+        'selesai'       => $this->batchSelesai,
+    ];
 
     // =====================================================
     // HASIL SYNC

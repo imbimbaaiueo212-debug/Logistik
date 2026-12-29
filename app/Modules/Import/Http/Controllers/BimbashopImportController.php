@@ -13,12 +13,15 @@ use App\Modules\Import\Http\Controllers\Concerns\ManualOrderSyncHelpers;
 
 class BimbashopImportController extends Controller
 {
+    use \App\Modules\Import\Http\Controllers\Concerns\SinkronBertahap;
+
     use ManualOrderSyncHelpers;
 
 
-   public function bimbashop(Request $request)
-{
-    $query = BimbashopOrder::query();
+    /** Filter daftar order (dipakai tabel, export Excel dan export PDF supaya hasilnya selalu sama). */
+    private function filterQuery(Request $request)
+    {
+        $query = BimbashopOrder::query();
 
     // === Filter yang sudah ada ===
     if ($request->filled('start_date')) {
@@ -48,6 +51,65 @@ class BimbashopImportController extends Controller
     if ($request->filled('status')) {
         $query->where('status', $request->status);
     }
+
+        return $query;
+    }
+
+    /** Export Excel / PDF sesuai filter yang sedang dipilih (termasuk rentang tanggal). */
+    public function bimbashopExport(Request $request)
+    {
+        try {
+            return $this->bimbashopExportProses($request);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response('Export gagal: ' . $e->getMessage() . ' [' . basename($e->getFile()) . ':' . $e->getLine() . ']', 500)
+                ->header('Content-Type', 'text/plain; charset=UTF-8');
+        }
+    }
+
+    private function bimbashopExportProses(Request $request)
+    {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '768M');
+
+        $format = $request->get('format') === 'pdf' ? 'pdf' : 'xlsx';
+        $query  = $this->filterQuery($request)->orderBy('order_date')->orderBy('order_id')->orderBy('id');
+
+        $periode = ($request->filled('start_date') || $request->filled('end_date'))
+            ? ($request->filled('start_date') ? date('d/m/Y', strtotime($request->start_date)) : 'awal')
+              . ' s/d ' . ($request->filled('end_date') ? date('d/m/Y', strtotime($request->end_date)) : 'sekarang')
+            : 'Semua tanggal';
+        $namaFile = 'Order-biMBA-Shop-' . ($request->filled('start_date') ? $request->start_date : 'awal')
+            . '_sd_' . ($request->filled('end_date') ? $request->end_date : 'sekarang');
+
+        if ($format === 'xlsx') {
+            return Excel::download(new \App\Modules\Import\Exports\BimbashopOrdersExport($query), $namaFile . '.xlsx');
+        }
+
+        $batas = 3000;   // PDF terlalu besar bila lebih dari ini; untuk data banyak pakai Excel
+        $total = (clone $query)->count();
+        if ($total > $batas) {
+            return back()->with('error', 'Data ' . number_format($total, 0, ',', '.') . ' baris terlalu banyak untuk PDF (maksimal ' . number_format($batas, 0, ',', '.') . '). Persempit rentang tanggal atau pakai Export Excel.');
+        }
+
+        $baris = $query->get();
+        $tanpaBatal = $baris->filter(fn ($o) => stripos((string) $o->status, 'cancel') === false);
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('import::import.bimbashop-pdf', [
+                'baris'   => $baris,
+                'periode' => $periode,
+                'total'   => $baris->count(),
+                'qty'     => (int) $tanpaBatal->sum('item_qty'),
+            ])
+            ->setPaper('a4', 'landscape')
+            ->setOptions(['isRemoteEnabled' => false, 'isFontSubsettingEnabled' => true, 'dpi' => 72])
+            ->stream($namaFile . '.pdf');
+    }
+
+   public function bimbashop(Request $request)
+{
+    $query = $this->filterQuery($request);
 
     // === Total qty & jumlah baris sesuai filter (seluruh halaman, bukan hanya yang tampil) ===
     // Order berstatus cancelled tidak dihitung.
@@ -81,9 +143,13 @@ class BimbashopImportController extends Controller
      */
     public function bimbashopStore(Request $request)
     {
+        // Import file besar / banyak butuh waktu & memori lebih dari default server
+        @set_time_limit(300);
+        @ini_set('memory_limit', '768M');
+
         // Mendukung 1 file maupun banyak file sekaligus (input name="import_file[]")
         $request->validate([
-            'import_file'   => ['required', 'array', 'min:1', 'max:30'],
+            'import_file'   => ['required', 'array', 'min:1', 'max:1000'],
             'import_file.*' => [
                 'required',
                 'file',
@@ -117,10 +183,22 @@ class BimbashopImportController extends Controller
                 $file->storeAs('imports/bimbashop', time() . '_' . $originalName, 'public');
 
                 Log::info("Mulai import file: " . $originalName);
-                Excel::import(new BimbashopImport, $file);
+                $importer = new BimbashopImport;
+                Excel::import($importer, $file);
                 Log::info("Import berhasil: " . $originalName);
 
-                $berhasil[] = $originalName;
+                if ($importer->berhasil === 0) {
+                    throw new \Exception('Tidak ada data yang berhasil diimport. Periksa format file Excel Anda.');
+                }
+
+                $catatanKolom = '';
+                if ($importer->kolomTidakAda) {
+                    $catatanKolom .= ' - kolom TIDAK ADA di file: ' . implode(', ', $importer->kolomTidakAda);
+                }
+                if ($importer->kolomKosong) {
+                    $catatanKolom .= ' - kolom KOSONG semua baris: ' . implode(', ', $importer->kolomKosong);
+                }
+                $berhasil[] = $originalName . ' (' . $importer->berhasil . ' baris' . $catatanKolom . ')';
 
             } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
                 $msg = '';
@@ -136,13 +214,45 @@ class BimbashopImportController extends Controller
             }
         }
 
+        // Mode per file (dipanggil dari halaman lewat AJAX): tanpa sinkron, sinkron dipanggil sekali di akhir
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok'       => ! empty($berhasil) && empty($gagal),
+                'berhasil' => $berhasil,
+                'gagal'    => $gagal,
+            ]);
+        }
+
         // Semua file gagal -> tidak perlu sync
         if (empty($berhasil)) {
             return redirect()->route('import.bimbashop')
                              ->with('error', '❌ Gagal mengimport data: ' . implode(' | ', $gagal));
         }
 
-        // === SYNC STATUS: dijalankan SEKALI setelah semua file selesai ===
+        $hasil = $this->jalankanSinkron();
+        $infoStatus = $hasil['infoStatus'];
+        $info = $hasil['info'];
+
+        $pesan = 'Data biMBA Shop berhasil diimport! ' . count($berhasil) . ' file: ' . implode(', ', $berhasil) . '.' . $infoStatus . $info;
+
+        $redirect = redirect()->route('import.bimbashop')->with('success', $pesan);
+
+        if (!empty($gagal)) {
+            $redirect->with('error', '⚠️ ' . count($gagal) . ' file gagal: ' . implode(' | ', $gagal));
+        }
+
+        return $redirect;
+    }
+
+    /**
+     * Sinkron setelah import: status Casdana -> processing, lalu pencocokan Manual dengan biMBA Shop.
+     * Dijalankan SEKALI setelah semua file selesai.
+     */
+    private function jalankanSinkron(): array
+    {
+        @set_time_limit(300);
+        @ini_set('memory_limit', '768M');
+
         // order yang Casdana-nya sudah SUCCESS -> processing
         // (import ulang file Shop mengembalikan status ke on-hold, jadi harus dijalankan lagi di sini)
         $infoStatus = '';
@@ -163,15 +273,23 @@ class BimbashopImportController extends Controller
             Log::error("Pencocokan Manual gagal: " . $e->getMessage());
         }
 
-        $pesan = 'Data biMBA Shop berhasil diimport! ' . count($berhasil) . ' file: ' . implode(', ', $berhasil) . '.' . $infoStatus . $info;
+        return ['infoStatus' => $infoStatus, 'info' => $info];
+    }
 
-        $redirect = redirect()->route('import.bimbashop')->with('success', $pesan);
-
-        if (!empty($gagal)) {
-            $redirect->with('error', '⚠️ ' . count($gagal) . ' file gagal: ' . implode(' | ', $gagal));
+    /** Dipanggil halaman setelah semua file selesai diupload (mode per file). */
+    public function bimbashopSinkron(Request $request)
+    {
+        // Mode bertahap (langkah kecil, tanpa Request Timeout); tanpa parameter langkah = cara lama
+        if ($request->filled('langkah')) {
+            return $this->sinkronBertahap($request, 'bimbashop');
         }
 
-        return $redirect;
+        $hasil = $this->jalankanSinkron();
+
+        return response()->json([
+            'ok'   => true,
+            'info' => trim($hasil['infoStatus'] . $hasil['info']),
+        ]);
     }
 
     public function bimbashopEdit($id)

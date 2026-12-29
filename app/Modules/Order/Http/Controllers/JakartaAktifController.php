@@ -22,6 +22,7 @@ use App\Modules\Order\Http\Controllers\Concerns\AktifPickingHelpers;
 class JakartaAktifController extends Controller
 {
     use OrderHelpers;
+    use \App\Modules\Order\Http\Controllers\Concerns\SyncBatchHelpers;
     use AktifPickingHelpers;
 
 
@@ -227,6 +228,7 @@ public function syncJktFromBimbashop()
     $skipData    = [];   // wallet/other yang datanya belum lengkap
     $masukTanpa  = 0;    // wallet/other yang masuk tanpa Casdana
     $inserted    = 0;
+    $errorBatch  = [];
 
     $excludedSkus = [
         'JKTP', 'PUA1', 'PUA2', 'PUA3', 'DPK1', 'SRG1', 'KWG1', 'BKS1',
@@ -239,7 +241,7 @@ public function syncJktFromBimbashop()
     // =====================================================
     // AMBIL ORDER JKT
     // =====================================================
-    $bimbashopOrders = BimbashopOrder::where(
+    $qOrder = BimbashopOrder::where(
             'item_sku',
             'like',
             '%JKT%'
@@ -258,9 +260,10 @@ public function syncJktFromBimbashop()
                 );
             }
 
-        })
-        ->get()
-        ->groupBy('order_id');
+        });
+
+    // Sync per batch (lihat SyncBatchHelpers): hanya sebagian order_id per permintaan
+    $bimbashopOrders = $this->ambilBatchOrder($qOrder);
 
     // Buang order yang sudah ada dengan SATU query (bukan satu query per order)
     $sudahAda = JakartaAktif::whereIn('id_pesan', $bimbashopOrders->keys()->all())
@@ -270,6 +273,7 @@ public function syncJktFromBimbashop()
 
     $skipExists = $sudahAda->count();
     $bimbashopOrders = $bimbashopOrders->reject(fn ($items, $id) => $sudahAda->has((string) $id));
+    $this->muatCasdanaBatch($bimbashopOrders->keys()->all());
 
     $totalOrder = $bimbashopOrders->count() + $skipExists;
 
@@ -296,23 +300,7 @@ public function syncJktFromBimbashop()
         // =================================================
         // QUERY CASDANA
         // =================================================
-        $casdana = CasdanaTransaction::where(
-            function ($q) use ($orderId) {
-
-                $q->where(
-                    'invoice_number',
-                    'like',
-                    "%{$orderId}%"
-                )
-                ->orWhere(
-                    'invoice_number',
-                    $orderId
-                );
-
-            }
-        )
-        ->latest('id')
-        ->first();
+        $casdana = $this->cariCasdana($orderId);
 
         // Payment Method wallet / other: boleh masuk Jakarta walau tidak ada Casdana,
         // ATAU Casdana-nya ada tapi belum SUCCESS/SETTLED (wallet/other memang dibayar di luar Casdana).
@@ -324,7 +312,7 @@ public function syncJktFromBimbashop()
             && in_array(strtoupper(trim($casdana->status ?? '')), ['SUCCESS', 'SETTLED'], true);
 
         if (! $casdanaOk) {
-            $cek = $this->cekTanpaCasdana($firstItem, false);
+            $cek = $this->cekTanpaCasdana($firstItem, false, true);
 
             if (! $cek['metode']) {
                 if ($casdana) {
@@ -672,6 +660,7 @@ public function syncJktFromBimbashop()
                 )
             )
         ) ?: $namaUnit;
+        $kirim = mb_substr($kirim, 0, 255);   // kolom kirim maksimal 255 karakter
 
         // =====================================================
         // STATUS PENGIRIMAN
@@ -789,6 +778,7 @@ public function syncJktFromBimbashop()
         // =====================================================
         // TRANSACTION
         // =====================================================
+        try {
         DB::transaction(
             function () use (
                 $data,
@@ -896,7 +886,27 @@ public function syncJktFromBimbashop()
                 $inserted++;
             }
         );
+        } catch (\Throwable $e) {
+            // Satu order bermasalah tidak menghentikan seluruh sync; dicatat lalu dilanjutkan
+            $errorBatch[] = "Order {$orderId}: " . $e->getMessage();
+            \Log::error("JKT create gagal | order_id={$orderId} | " . $e->getMessage());
+        }
     }
+
+    $this->hasilBatch = [
+        'total'         => $totalOrder,
+        'masuk'         => $inserted,
+        'sudah_ada'     => $skipExists,
+        'tanpa_casdana' => $masukTanpa,
+        'skip_casdana'  => $skipCasdana,
+        'skip_status'   => $skipStatus,
+        'belum_lengkap' => count($skipData),
+        'contoh'        => array_slice($skipData, 0, 10),
+        'error'         => count($errorBatch),
+        'contoh_error'  => array_slice(array_map(fn ($m) => mb_substr($m, 0, 300), $errorBatch), 0, 5),
+        'terakhir'      => $this->batchTerakhir,
+        'selesai'       => $this->batchSelesai,
+    ];
 
     // =====================================================
     // HASIL SYNC

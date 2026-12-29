@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('title', 'Purchase Order')
 
@@ -9,6 +9,11 @@
     @if(session('success'))
         <div class="mb-4 p-3 bg-green-100 text-green-700 rounded">
             {{ session('success') }}
+        </div>
+    @endif
+    @if(session('error'))
+        <div class="mb-4 p-3 bg-red-100 text-red-700 rounded">
+            {{ session('error') }}
         </div>
     @endif
 
@@ -51,27 +56,28 @@
                 </td>
                 <td class="p-3">Rp {{ number_format($po->total) }}</td>
                 <td>
-                    <span class="
-                    @if($po->status == 'Draft') bg-gray-400
-                    @elseif($po->status == 'Partial') bg-yellow-500
-                    @elseif($po->status == 'Completed') bg-green-500
-                    @else bg-red-500
-                    @endif
-                    text-white px-3 py-1 rounded">
-                    {{ $po->status }}
-                </span>
+                    @php [$stTeks, $stKelas] = app(\App\Modules\Pengadaan\Services\PoSelisih::class)->statusPo($po); @endphp
+                    <span class="{{ $stKelas }} text-white px-3 py-1 rounded text-sm whitespace-nowrap">{{ $stTeks }}</span>
                 </td>
                 <td class="p-3">
-                    <a href="{{ route('po.edit', $po) }}" 
+                    @php $kunci = in_array($po->id, $terkunci ?? [], true); @endphp
+                    @unless($kunci)
+                    <a href="{{ route('po.edit', $po) }}"
                        class="bg-yellow-500 text-white px-3 py-1 rounded text-sm">
                         Edit
                     </a>
-                    <a href="{{ route('po.show', $po->id) }}" 
+                    @endunless
+                    <a href="{{ route('po.show', $po->id) }}"
                         class="bg-green-500 text-white px-3 py-1 rounded text-sm">
                         Detail
                     </a>
-                    
-                    <form action="{{ route('po.destroy', $po) }}" method="POST" 
+                    <a href="{{ route('po.pdf', $po->id) }}" target="_blank"
+                        class="bg-red-600 text-white px-3 py-1 rounded text-sm">PDF</a>
+                    <a href="{{ route('po.excel', $po->id) }}"
+                        class="bg-emerald-600 text-white px-3 py-1 rounded text-sm">Excel</a>
+
+                    @unless($kunci)
+                    <form action="{{ route('po.destroy', $po) }}" method="POST"
                           class="inline" onsubmit="return confirm('Yakin hapus PO ini?')">
                         @csrf
                         @method('DELETE')
@@ -80,11 +86,14 @@
                             Hapus
                         </button>
                     </form>
+                    @else
+                        <div class="text-[11px] text-gray-400 mt-1">Terkunci: sudah ada penerimaan</div>
+                    @endunless
                 </td>
             </tr>
             @empty
             <tr>
-                <td colspan="5" class="text-center p-4">
+                <td colspan="8" class="text-center p-4">
                     Belum ada data PO
                 </td>
             </tr>

@@ -9,7 +9,7 @@ class PenyesuaianHarga extends Model
     protected $table = 'penyesuaian_harga';
 
     protected $fillable = [
-        'batch_id', 'grup', 'no', 'nama', 'harga_2024', 'harga_2026',
+        'batch_id', 'grup', 'no', 'nama', 'harga_2024', 'harga_2026', 'harga_2026_asli',
         'product_id', 'harga_beli_sebelum', 'harga_jual_sebelum', 'harga_jual_baru', 'disetujui_beli_pada', 'diterapkan_pada',
     ];
 
@@ -17,6 +17,21 @@ class PenyesuaianHarga extends Model
         'disetujui_beli_pada' => 'datetime',
         'diterapkan_pada' => 'datetime',
     ];
+
+    /** Harga Beli sudah masuk ke Master Product lewat ACC Beli (berdiri sendiri, tidak menunggu ACC Jual). */
+    public function beliDiterapkan(): bool
+    {
+        return $this->disetujui_beli_pada !== null && $this->harga_beli_sebelum !== null;
+    }
+
+    /** Harga Beli produk SEBELUM diubah oleh penyesuaian ini (pembanding yang tetap terbaca setelah ACC). */
+    public function hargaBeliLama(?Product $p)
+    {
+        if (! $p) {
+            return null;
+        }
+        return ($this->diterapkan_pada || $this->beliDiterapkan()) ? $this->harga_beli_sebelum : $p->harga_beli;
+    }
 
     public function batch()
     {

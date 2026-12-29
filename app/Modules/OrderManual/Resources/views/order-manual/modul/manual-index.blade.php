@@ -93,59 +93,54 @@
 
     {{-- ============ FILTER ============ --}}
     <div class="mt-6 bg-white rounded-2xl shadow-card p-6">
-        <form method="GET" id="filterForm" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-8 gap-4">
+        <form method="GET" id="filterForm" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
             <div>
-                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Order ID</label>
-                <input type="text" name="order_id" value="{{ request('order_id') }}" class="filter-input" placeholder="Cari Order ID...">
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">ID Manual</label>
+                <input type="text" name="manual_id" value="{{ request('manual_id') }}" class="filter-input" placeholder="MM-00005">
             </div>
             <div>
-                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Customer</label>
-                <input type="text" name="customer_name" value="{{ request('customer_name') }}" class="filter-input" placeholder="Nama Customer...">
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">ID Pesan</label>
+                <input type="text" name="order_id" value="{{ request('order_id') }}" class="filter-input" placeholder="ID Pesan...">
             </div>
             <div>
-                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Item Name</label>
-                <input type="text" name="product_name" value="{{ request('product_name') }}" class="filter-input" placeholder="Nama Produk...">
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Nama Unit</label>
+                <input type="text" name="customer_name" value="{{ request('customer_name') }}" class="filter-input" placeholder="Nama Unit...">
             </div>
             <div>
-                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">SKU</label>
-                <input type="text" name="product_sku" value="{{ request('product_sku') }}" class="filter-input" placeholder="SKU...">
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Cabang</label>
+                <input type="text" name="billing_last_name" value="{{ request('billing_last_name') }}" class="filter-input" placeholder="No Cab...">
             </div>
             <div>
-                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Payment Method</label>
-                <select name="payment_method" class="filter-input">
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">SKU / Label</label>
+                <input type="text" name="product_sku" value="{{ request('product_sku') }}" class="filter-input" placeholder="B1B / B1BJKTP...">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">PIC</label>
+                <select name="pic" class="filter-input">
                     <option value="">Semua</option>
-                    <option value="cash" @selected(request('payment_method') == 'cash')>Cash</option>
-                    <option value="transfer" @selected(request('payment_method') == 'transfer')>Transfer</option>
-                    <option value="manual" @selected(request('payment_method') == 'manual')>Manual</option>
+                    @foreach($picList as $opt)
+                        <option value="{{ $opt }}" @selected(request('pic') == $opt)>{{ $opt }}</option>
+                    @endforeach
                 </select>
             </div>
             <div>
-                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Status</label>
-                <select name="status" class="filter-input">
-                    <option value="">Semua Status</option>
-                    <option value="pending" @selected(request('status') == 'pending')>Pending</option>
-                    <option value="processing" @selected(request('status') == 'processing')>Processing</option>
-                    <option value="completed" @selected(request('status') == 'completed')>Completed</option>
-                </select>
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Dari Tanggal</label>
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Order Date: dari</label>
                 <input type="date" name="start_date" value="{{ request('start_date') }}" class="filter-input">
             </div>
             <div>
-                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Sampai Tanggal</label>
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Order Date: sampai</label>
                 <input type="date" name="end_date" value="{{ request('end_date') }}" class="filter-input">
             </div>
             <div>
                 <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Tampilkan</label>
                 <select name="per_page" onchange="this.form.submit()" class="filter-input">
-                    @foreach([10,25,50,100] as $n)
+                    @foreach([10,25,50,100,200] as $n)
                         <option value="{{ $n }}" @selected((int)request('per_page', 25) === $n)>{{ $n }}</option>
                     @endforeach
                 </select>
             </div>
-            <div class="flex items-end gap-3 lg:col-span-2">
-                <button type="submit" class="flex-1 inline-flex items-center justify-center gap-2 bg-navy-700 hover:bg-navy-800 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition-colors">
+            <div class="flex items-end gap-3 col-span-2 md:col-span-4 lg:col-span-6">
+                <button type="submit" class="inline-flex items-center justify-center gap-2 bg-navy-700 hover:bg-navy-800 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition-colors">
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
                     Terapkan Filter
                 </button>
@@ -163,25 +158,12 @@
                     <th class="text-left">ID Pesan</th>
                     <th class="text-left">Nama Unit</th>
                     <th class="text-left">Cabang</th>
-                    <th class="text-left">Alamat Kirim</th>
-                    <th class="text-left">Kab/Kota</th>
-                    <th class="text-left">Kategori Pesanan</th>
-                    <th class="text-center">Qty</th>
+                    <th class="text-left">SKU / Label</th>
+                    <th class="text-center">Set</th>
+                    <th class="text-center">Paket</th>
                     <th class="text-left">Order Date</th>
                     <th class="text-left">Payment Date</th>
-                    <th class="text-center">Status Bayar</th>
-                    <th class="text-center">Status biMBAShop</th>
-                    <th class="text-center">Estimasi Print PL</th>
-                    <th class="text-center">Estimasi Persiapan</th>
-                    <th class="text-left">Jasa Kurir</th>
-                    <th class="text-left">Service Kurir</th>
-                    <th class="text-left">Distribusi</th>
-                    <th class="text-right">Ship Total</th>
-                    <th class="text-right">Berat (gr)</th>
-                    <th class="text-right">Order Total</th>
-                    <th class="text-left">Payment Channel</th>
-                    <th class="text-left">Status</th>
-                    <th class="text-center">Tanggal Proses</th>
+                    <th class="text-left">PIC</th>
                     <th class="sticky-col-aksi text-center">Aksi</th>
                 </tr>
             </thead>
@@ -232,10 +214,40 @@
                             </div>
                         </td>
                         <td>{{ $order->billing_last_name ?? '-' }}</td>
-                        <td><span class="cell-clip" title="{{ $order->shipping_address_1 ?? '-' }}">{{ $order->shipping_address_1 ?? '-' }}</span></td>
-                        <td>{{ $order->shipping_city ?? '-' }}</td>
-                        <td><span class="cell-clip" title="{{ $kategori }}">{{ $kategori }}</span></td>
+                        @php
+                            // Order Pasif: label produk + kode rumah (mis. B1B -> B1BJKTP). Lainnya: SKU/label apa adanya.
+                            $skuLabel = trim((string) ($order->product_sku ?? '')) !== '' ? trim((string) $order->product_sku) : $kategori;
+                            if (!empty($order->jenis_pasif)) {
+                                $skuLabel = strtoupper($skuLabel) . 'JKTP';
+                            }
+                        @endphp
+                        <td>
+                            <div class="flex items-center gap-1.5">
+                                <span class="cell-clip" title="{{ $kategori }}">{{ $skuLabel }}</span>
+                                <button type="button" class="btn-copy-sku inline-flex items-center justify-center w-6 h-6 rounded-md border border-navy-950/15 text-navy-950/60 hover:text-navy-700 hover:bg-navy-950/5 shrink-0"
+                                        data-id="{{ $order->id }}" data-teks="{{ $skuLabel }}" title="Copy {{ $skuLabel }}">
+                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                </button>
+                                <span class="tanda-copy {{ empty($order->sku_dicopy_at) ? 'hidden' : '' }} inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 shrink-0"
+                                      title="{{ !empty($order->sku_dicopy_at) ? 'Sudah dicopy: ' . \Carbon\Carbon::parse($order->sku_dicopy_at)->format('d/m/Y H:i') : 'Sudah dicopy' }}">
+                                    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>
+                                </span>
+                            </div>
+                            @if(!empty($order->jenis_pasif) && str_starts_with((string) $order->notes, 'Pemesan:'))
+                                <span class="cell-clip text-[11px] text-blue-700" title="{{ $order->notes }}">{{ $order->notes }}</span>
+                            @endif
+                        </td>
                         <td class="text-center font-semibold">{{ $order->qty ?? 0 }}</td>
+                        <td class="text-center">
+                            @php $pk = $order->paket_hitung; @endphp
+                            @if($pk === null)
+                                <span class="text-navy-950/30" title="Isi produk belum ada di Produk Master">-</span>
+                            @elseif(fmod($pk, 1.0) == 0.0)
+                                <span class="font-semibold" title="{{ $order->qty }} set / isi {{ $order->isi_produk }}">{{ (int) $pk }}</span>
+                            @else
+                                <span class="font-semibold text-amber-700" title="{{ $order->qty }} set / isi {{ $order->isi_produk }}: tidak habis dibagi">{{ rtrim(rtrim(number_format($pk, 2, ',', '.'), '0'), ',') }}</span>
+                            @endif
+                        </td>
                         <td>{{ $order->order_date ? \Carbon\Carbon::parse($order->order_date)->format('d/m/Y H:i') : '-' }}</td>
                         <td>
                             @if($paymentDate)
@@ -244,47 +256,16 @@
                                 <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Pending</span>
                             @endif
                         </td>
-                        <td class="text-center">
-                            @php $statusBayar = strtoupper($order->status_bayar ?? ''); @endphp
-                            @if(in_array($statusBayar, ['SUCCESS','SETTLED','PAID']))
-                                <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">{{ $statusBayar }}</span>
-                            @elseif($statusBayar)
-                                <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">{{ $statusBayar }}</span>
+                        <td class="font-semibold text-navy-950">
+                            @if(trim((string) ($order->pic ?? '')) !== '')
+                                {{ $order->pic }}
                             @else
-                                <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-navy-950/5 text-navy-950/40">-</span>
+                                <input type="text" maxlength="100" placeholder="Isi PIC..."
+                                       data-pic-id="{{ $order->id }}" autocomplete="off"
+                                       class="pic-input w-32 rounded-lg border border-navy-950/15 px-2 py-1 text-sm font-normal focus:outline-none focus:border-navy-700"
+                                       title="Isi nama PIC lalu klik di mana saja untuk menyimpan. Setelah tersimpan tidak bisa diubah.">
+                                <span class="pic-info block text-[10px] mt-0.5"></span>
                             @endif
-                        </td>
-                        <td class="text-center">
-                            @php
-                                $statusBimba = strtolower($order->status_bimbashop ?? '');
-                                $bimbaClass = match($statusBimba) {
-                                    'completed'  => 'bg-emerald-100 text-emerald-700',
-                                    'processing' => 'bg-blue-100 text-blue-700',
-                                    'on-hold'    => 'bg-orange-100 text-orange-700',
-                                    'pending'    => 'bg-amber-100 text-amber-800',
-                                    default      => 'bg-navy-950/5 text-navy-950/40',
-                                };
-                            @endphp
-                            @if($statusBimba)
-                                <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold {{ $bimbaClass }}">{{ ucfirst($statusBimba) }}</span>
-                            @else
-                                <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-navy-950/5 text-navy-950/40">-</span>
-                            @endif
-                        </td>
-                        <td class="text-center">{{ $estimasiPrint ? $estimasiPrint->format('d/m/Y') : '-' }}</td>
-                        <td class="text-center">{{ $estimasiPersiapan ? $estimasiPersiapan->format('d/m/Y') : '-' }}</td>
-                        <td>{{ $order->ekspedisi ?? '-' }}</td>
-                        <td>{{ $order->service_pengiriman ?? '-' }}</td>
-                        <td>{{ $order->status_kirim ?? '-' }}</td>
-                        <td class="text-right">{{ number_format($order->ship_total ?? 0, 0, ',', '.') }}</td>
-                        <td class="text-right">{{ number_format($order->order_weight ?? 0) }}</td>
-                        <td class="text-right">{{ number_format($order->total ?? 0, 0, ',', '.') }}</td>
-                        <td>{{ $order->payment_method ?? 'manual' }}</td>
-                        <td>
-                            <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold {{ $statusClass }}">{{ ucfirst($status) }}</span>
-                        </td>
-                        <td class="text-center">
-                            {{ $order->processed_at ? \Carbon\Carbon::parse($order->processed_at)->format('d/m/Y H:i') : '-' }}
                         </td>
                         <td class="sticky-col-aksi text-center">
                             @if($isProcessed)
@@ -301,7 +282,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="24" class="text-center py-16 text-navy-950/40">
+                        <td colspan="11" class="text-center py-16 text-navy-950/40">
                             Belum ada data pemesanan modul.<br>
                             Silakan <strong class="text-navy-950/60">Create Manual</strong>.
                         </td>
@@ -618,5 +599,94 @@ function clearSelection() {
     selectedIds = [];
     checkProcessButtonVisibility();
 }
+</script>
+@endpush
+
+@push('scripts')
+<script>
+(function () {
+    const token = @json(csrf_token());
+    const urlTpl = @json(route('order-manual-modul.manual.pic', ['id' => '__ID__']));
+
+    document.querySelectorAll('.pic-input').forEach(function (el) {
+        let sedangSimpan = false;
+
+        async function simpan() {
+            const nama = el.value.trim();
+            const info = el.parentElement.querySelector('.pic-info');
+            if (nama === '' || sedangSimpan || el.disabled) { return; }
+            sedangSimpan = true;
+            info.textContent = 'Menyimpan...';
+            info.className = 'pic-info block text-[10px] mt-0.5 text-navy-950/50';
+            try {
+                const r = await fetch(urlTpl.replace('__ID__', el.dataset.picId), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+                    body: JSON.stringify({ pic: nama }),
+                });
+                const d = await r.json().catch(function () { return {}; });
+                if (r.ok && d.ok) {
+                    el.parentElement.textContent = d.pic;   // terkunci: tampil teks biasa
+                    return;
+                }
+                if (r.status === 409 && d.pic) {
+                    el.parentElement.textContent = d.pic;   // sudah diisi orang lain
+                    return;
+                }
+                info.textContent = d.pesan || 'Gagal menyimpan.';
+                info.className = 'pic-info block text-[10px] mt-0.5 text-red-600';
+            } catch (e) {
+                info.textContent = 'Gagal menyimpan (koneksi).';
+                info.className = 'pic-info block text-[10px] mt-0.5 text-red-600';
+            } finally {
+                sedangSimpan = false;
+            }
+        }
+
+        el.addEventListener('blur', simpan);
+        el.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+        });
+    });
+})();
+</script>
+@endpush
+
+@push('scripts')
+<script>
+(function () {
+    const token  = @json(csrf_token());
+    const urlTpl = @json(route('order-manual-modul.manual.sku-dicopy', ['id' => '__ID__']));
+
+    async function salin(teks) {
+        try {
+            await navigator.clipboard.writeText(teks);
+            return true;
+        } catch (e) {
+            const ta = document.createElement('textarea');
+            ta.value = teks; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (e2) {}
+            document.body.removeChild(ta);
+            return ok;
+        }
+    }
+
+    document.querySelectorAll('.btn-copy-sku').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const ok = await salin(btn.dataset.teks);
+            if (!ok) { alert('Gagal menyalin. Salin manual: ' + btn.dataset.teks); return; }
+            const tanda = btn.parentElement.querySelector('.tanda-copy');
+            tanda.classList.remove('hidden');           // centang langsung muncul
+            try {
+                await fetch(urlTpl.replace('__ID__', btn.dataset.id), {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+                });
+            } catch (e) { /* tanda tetap tampil; tersimpan saat dicopy lagi */ }
+        });
+    });
+})();
 </script>
 @endpush

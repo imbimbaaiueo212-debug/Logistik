@@ -161,18 +161,29 @@
     <div id="importForm" class="hidden mt-5 bg-white rounded-2xl shadow-card p-5 sm:p-6">
         <h2 class="text-base font-semibold text-navy-950">Upload file Excel / CSV</h2>
 
-        <form action="{{ route('import.bimbashop.store') }}" method="POST" enctype="multipart/form-data" class="mt-4">
+        <form id="formImportBimba" action="{{ route('import.bimbashop.store') }}" method="POST" enctype="multipart/form-data" class="mt-4">
             @csrf
             <div class="flex flex-col md:flex-row md:items-end gap-4">
                 <div class="flex-1 min-w-0">
                     <label for="import_file" class="{{ $lbl }}">Pilih file (boleh lebih dari satu)</label>
-                    <input id="import_file" type="file" name="import_file[]" multiple accept=".xlsx,.xls,.csv" required
+                    <input id="import_file" type="file" name="import_file[]" multiple accept=".xlsx,.xls,.csv"
                            class="block w-full text-sm text-navy-950/60
                                   file:mr-4 file:py-2.5 file:px-5
                                   file:rounded-xl file:border-0
                                   file:text-sm file:font-semibold
                                   file:bg-navy-700/10 file:text-navy-700
                                   hover:file:bg-navy-700/20">
+                    <div class="mt-3">
+                        <label for="import_folder" class="{{ $lbl }}">Atau pilih satu folder (semua file xlsx / xls / csv di dalamnya ikut, termasuk subfolder)</label>
+                        <input id="import_folder" type="file" webkitdirectory directory multiple
+                               class="block w-full text-sm text-navy-950/60
+                                      file:mr-4 file:py-2.5 file:px-5
+                                      file:rounded-xl file:border-0
+                                      file:text-sm file:font-semibold
+                                      file:bg-navy-700/10 file:text-navy-700
+                                      hover:file:bg-navy-700/20">
+                        <p id="infoFolder" class="mt-1 text-xs text-navy-950/60"></p>
+                    </div>
                 </div>
 
                 <div class="flex items-center gap-2">
@@ -189,7 +200,14 @@
             </div>
         </form>
 
-        <p class="mt-3 text-xs text-navy-950/45">Format yang didukung: .xlsx, .xls, .csv. Ukuran maksimal 10 MB per file, maksimal 30 file sekali upload. Tahan Ctrl / Shift untuk memilih banyak file.</p>
+        <div id="progresImport" class="hidden mt-4 rounded-xl border border-navy-700/15 bg-navy-700/5 p-4 text-sm text-navy-950">
+            <div id="progresJudul" class="font-semibold"></div>
+            <div class="mt-2 h-2 w-full rounded-full bg-navy-700/10 overflow-hidden"><div id="progresBar" class="h-2 bg-navy-700" style="width:0%"></div></div>
+            <ul id="progresLog" class="mt-3 space-y-1 text-xs"></ul>
+            <button type="button" id="progresSelesai" onclick="location.reload()" class="hidden mt-3 bg-navy-800 hover:bg-navy-900 text-white text-sm font-semibold px-5 py-2 rounded-xl">Selesai, muat ulang halaman</button>
+        </div>
+
+        <p class="mt-3 text-xs text-navy-950/45">Format yang didukung: .xlsx, .xls, .csv. Ukuran maksimal 10 MB per file, boleh ratusan file sekali upload (maksimal 1.000), diproses satu per satu. Tahan Ctrl / Shift untuk memilih banyak file.</p>
     </div>
 
     {{-- ============ FILTER ============ --}}
@@ -255,7 +273,17 @@
                    class="text-sm font-medium text-navy-950/60 hover:text-rust-600 px-3 py-2.5">
                     Reset
                 </a>
+                <span class="mx-1 h-6 w-px bg-navy-950/10"></span>
+                <button type="submit" formaction="{{ route('import.bimbashop.export') }}" name="format" value="xlsx"
+                        class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 transition-colors text-white text-sm font-semibold px-5 py-2.5 rounded-xl">
+                    Export Excel
+                </button>
+                <button type="submit" formaction="{{ route('import.bimbashop.export') }}" name="format" value="pdf" formtarget="_blank"
+                        class="inline-flex items-center gap-2 bg-rust-500 hover:bg-rust-600 transition-colors text-white text-sm font-semibold px-5 py-2.5 rounded-xl">
+                    Export PDF
+                </button>
             </div>
+            <p class="mt-2 text-xs text-navy-950/50">Export memakai semua filter di atas, termasuk Dari tanggal dan Sampai tanggal (tanpa batas jumlah baris per halaman). PDF maksimal 3.000 baris; untuk data lebih banyak pakai Excel.</p>
         </form>
     </div>
 
@@ -381,3 +409,173 @@
     </div>
 
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    var form = document.getElementById('formImportBimba');
+    if (!form || !window.fetch) { return; }
+
+    var urlStore   = {!! json_encode(route('import.bimbashop.store')) !!};
+    var urlSinkron = {!! json_encode(route('import.bimbashop.sinkron')) !!};
+    var box = document.getElementById('progresImport');
+    var judul = document.getElementById('progresJudul');
+    var bar = document.getElementById('progresBar');
+    var log = document.getElementById('progresLog');
+    var tombolSelesai = document.getElementById('progresSelesai');
+
+    function tambahLog(teks, warna) {
+        var li = document.createElement('li');
+        li.textContent = teks;
+        li.style.color = warna || '';
+        log.appendChild(li);
+        return li;
+    }
+
+    // Kirim satu permintaan; coba ulang sekali bila server sibuk (502/503/504) atau koneksi putus
+    async function kirim(url, formData, ulang) {
+        try {
+            var res = await fetch(url, {
+                method: 'POST',
+                body: formData,
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            var data = null;
+            try { data = await res.json(); } catch (e) { data = null; }
+            if (!res.ok && [502, 503, 504].indexOf(res.status) !== -1 && ulang > 0) {
+                await new Promise(function (r) { setTimeout(r, 4000); });
+                return kirim(url, formData, ulang - 1);
+            }
+            return { status: res.status, data: data };
+        } catch (e) {
+            if (ulang > 0) {
+                await new Promise(function (r) { setTimeout(r, 4000); });
+                return kirim(url, formData, ulang - 1);
+            }
+            return { status: 0, data: null };
+        }
+    }
+
+    // Gabungkan file pilihan biasa + isi folder; hanya xlsx/xls/csv, file sementara Excel (~$) diabaikan
+    function pilihanFile() {
+        var semua = [];
+        ['import_file', 'import_folder'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el && el.files) { semua = semua.concat(Array.prototype.slice.call(el.files)); }
+        });
+        return semua.filter(function (f) {
+            return /\.(xlsx|xls|csv)$/i.test(f.name) && f.name.indexOf('~$') !== 0;
+        });
+    }
+
+    var folderEl = document.getElementById('import_folder');
+    if (folderEl) {
+        folderEl.addEventListener('change', function () {
+            var n = Array.prototype.filter.call(folderEl.files || [], function (f) {
+                return /\.(xlsx|xls|csv)$/i.test(f.name) && f.name.indexOf('~$') !== 0;
+            }).length;
+            document.getElementById('infoFolder').textContent = n + ' file xlsx / xls / csv ditemukan di folder ini.';
+        });
+    }
+
+    form.addEventListener('submit', async function (ev) {
+        var input = document.getElementById('import_file');
+        var folder = document.getElementById('import_folder');
+        ev.preventDefault();
+        var files = pilihanFile();
+        if (!files.length) { alert('Pilih file atau folder yang berisi file xlsx / xls / csv dulu.'); return; }
+
+        if (files.length > 1000) { alert('Maksimal 1.000 file sekali upload.'); return; }
+
+        files.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }); });
+
+        var token = form.querySelector('input[name="_token"]').value;
+        var tombol = form.querySelector('button[type="submit"]');
+        tombol.disabled = true;
+        input.disabled = true;
+        if (folder) { folder.disabled = true; }
+        box.classList.remove('hidden');
+        log.innerHTML = '';
+        tombolSelesai.classList.add('hidden');
+        bar.style.width = '0%';
+
+        var ok = 0, gagal = 0;
+        for (var i = 0; i < files.length; i++) {
+            judul.textContent = 'Mengimport file ' + (i + 1) + ' dari ' + files.length + ': ' + files[i].name;
+            var li = tambahLog('⏳ ' + files[i].name + ' ...');
+
+            var fd = new FormData();
+            fd.append('_token', token);
+            fd.append('import_file[]', files[i]);
+            var hasil = await kirim(urlStore, fd, 1);
+
+            if (hasil.data && hasil.data.ok) {
+                ok++;
+                li.textContent = '✅ ' + (hasil.data.berhasil || []).join(', ');
+                li.style.color = '#15803d';
+            } else {
+                gagal++;
+                var pesan = '';
+                if (hasil.data && hasil.data.gagal && hasil.data.gagal.length) { pesan = hasil.data.gagal.join(' | '); }
+                else if (hasil.data && hasil.data.message) { pesan = hasil.data.message; }
+                else { pesan = 'server tidak merespons dengan benar (kode ' + hasil.status + ')'; }
+                li.textContent = '❌ ' + files[i].name + ' - ' + pesan;
+                li.style.color = '#b91c1c';
+            }
+            bar.style.width = Math.round(((i + 1) / files.length) * 90) + '%';
+        }
+
+        if (ok > 0) {
+            judul.textContent = 'Menyinkronkan status order ...';
+            var li2 = tambahLog('⏳ Sinkron status Casdana dan pencocokan Manual ...');
+            // Sinkron per langkah kecil (tiap permintaan singkat, tidak kena Request Timeout)
+            var sinkOk = true, kodeErr = 0, pesanErr = '';
+            var totalNaik = 0, totalBatal = 0, infoManual = '';
+            var panggil = function (langkah, offset) {
+                var f = new FormData();
+                f.append('_token', token);
+                f.append('langkah', langkah);
+                f.append('offset', offset);
+                return kirim(urlSinkron, f, 2);
+            };
+            var off = 0, r;
+            while (sinkOk) {
+                li2.textContent = '⏳ Sinkron status Casdana ... ' + off;
+                r = await panggil('status', off);
+                if (!(r.data && r.data.ok)) { sinkOk = false; kodeErr = r.status; pesanErr = (r.data && r.data.message) || ''; break; }
+                totalNaik += r.data.diubah || 0;
+                if (r.data.selesai) { break; }
+                off = r.data.offset;
+            }
+            if (sinkOk) {
+                li2.textContent = '⏳ Memeriksa order yang tidak dibayar 1x24 jam ...';
+                r = await panggil('batal', 0);
+                if (!(r.data && r.data.ok)) { sinkOk = false; kodeErr = r.status; pesanErr = (r.data && r.data.message) || ''; }
+                else { totalBatal = r.data.dibatalkan || 0; }
+            }
+            off = 0;
+            while (sinkOk) {
+                li2.textContent = '⏳ Pencocokan Manual ... ' + off;
+                r = await panggil('manual', off);
+                if (!(r.data && r.data.ok)) { sinkOk = false; kodeErr = r.status; pesanErr = (r.data && r.data.message) || ''; break; }
+                if (r.data.cocok !== undefined) { infoManual = ' Pencocokan Manual: ' + r.data.cocok + ' cocok, ' + r.data.menunggu + ' masih menunggu biMBA Shop.'; }
+                if (r.data.selesai) { break; }
+                off = r.data.offset;
+            }
+            if (sinkOk) {
+                li2.textContent = '✅ Sinkron selesai. ' + totalNaik + ' baris order menjadi Processing' + (totalBatal ? ', ' + totalBatal + ' baris dibatalkan otomatis (belum dibayar 1x24 jam)' : '') + '.' + infoManual;
+                li2.style.color = '#15803d';
+            } else {
+                li2.textContent = '⚠️ Sinkron berhenti (kode ' + kodeErr + (pesanErr ? ': ' + pesanErr : '') + '). Data sudah masuk; import ulang satu file kecil untuk melanjutkan sinkron.';
+                li2.style.color = '#b45309';
+            }
+        }
+
+        bar.style.width = '100%';
+        judul.textContent = 'Selesai: ' + ok + ' file berhasil' + (gagal ? ', ' + gagal + ' file gagal' : '') + '.';
+        tombolSelesai.classList.remove('hidden');
+    });
+})();
+</script>
+@endpush

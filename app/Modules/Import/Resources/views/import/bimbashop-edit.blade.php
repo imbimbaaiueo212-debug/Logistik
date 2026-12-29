@@ -52,11 +52,9 @@
             </div>
             <div>
                 <label class="{{ $lbl }}" for="status">Status</label>
-                <select id="status" name="status" class="{{ $inp }}" required>
-                    @foreach ($statusList as $st)
-                        <option value="{{ $st }}" {{ $statusNow === $st ? 'selected' : '' }}>{{ $st }}</option>
-                    @endforeach
-                </select>
+                {{-- status murni dari import biMBA Shop: hanya dibaca, tidak bisa diubah --}}
+                <input id="status" type="text" value="{{ $statusNow }}" class="{{ $inp }} bg-gray-100 text-gray-500 cursor-not-allowed" readonly disabled>
+                <p class="text-xs text-gray-400 mt-1">Status mengikuti biMBA Shop dan tidak bisa diubah di sini.</p>
             </div>
             <div class="md:col-span-2">
                 <label class="{{ $lbl }}" for="item_name">Item Name</label>

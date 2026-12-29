@@ -36,17 +36,19 @@
     @endif
     &middot; dicetak {{ now()->format('d/m/Y H:i') }}
 </div>
+@php $adaPrat = ! empty($prat); @endphp
 <table>
     <thead>
         <tr>
             <th rowspan="2" class="l">No</th><th rowspan="2" class="l">Nama Produk</th>
-            <th colspan="5" class="g" style="text-align:center">Harga Beli</th>
+            <th colspan="{{ $adaPrat ? 7 : 5 }}" class="g" style="text-align:center">Harga Beli</th>
             <th rowspan="2" class="g" style="text-align:center">Status</th>
         </tr>
         <tr>
             <th class="g">Harga 2024<br>Percetakan</th><th>Harga 2024<br>Aplikasi</th>
             <th class="g">Selisih</th>
             <th class="g">Harga 2026<br>(Beli Baru)</th><th>Kenaikan %</th>
+            @if($adaPrat)<th class="g">Pratinjau<br>({{ ($persenPdf > 0 ? '+' : '') . rtrim(rtrim(number_format($persenPdf, 2, ',', '.'), '0'), ',') }}%)</th><th>Selisih<br>Pratinjau</th>@endif
         </tr>
     </thead>
     <tbody>
@@ -54,12 +56,12 @@
     @foreach($rows as $r)
         @if($grupSebelum !== $r->grup)
             @php $grupSebelum = $r->grup; @endphp
-            <tr class="grup"><td colspan="8">{{ $r->grup }}</td></tr>
+            <tr class="grup"><td colspan="{{ $adaPrat ? 10 : 8 }}">{{ $r->grup }}</td></tr>
         @endif
         @php
             $p = $produk[$r->id] ?? null;
             $j = $jual[$r->id];
-            $beliApp = $p ? ($r->diterapkan_pada ? $r->harga_beli_sebelum : $p->harga_beli) : null;
+            $beliApp = $p ? $r->hargaBeliLama($p) : null;
             $app = $beliApp !== null ? (float) $beliApp : null;
             $h24 = (float) $r->harga_2024; $h26 = (float) $r->harga_2026;
             $naikPdf = $h24 > 0 ? (($h26 - $h24) / $h24) * 100 : null;
@@ -73,6 +75,13 @@
             <td class="g {{ $beda ? 'merah' : '' }}">{{ $app === null ? '-' : ($app - $h24 > 0 ? '+' : '') . number_format($app - $h24, 0, ',', '.') }}</td>
             <td class="g"><b>{{ $rp($h26) }}</b></td>
             <td>{{ $pct($naikPdf) }}</td>
+            @if($adaPrat)
+                @php $pv = $prat[$r->id] ?? null; $sp = ($pv !== null && $app !== null) ? $pv - $app : null; @endphp
+                <td class="g"><b>{{ $pv === null ? '-' : $rp($pv) }}</b></td>
+                <td class="{{ $sp === null ? '' : ($sp > 0 ? 'merah' : '') }}">
+                    @if($sp === null) - @else {{ ($sp > 0 ? '+' : '') . number_format($sp, 0, ',', '.') }} ({{ ($sp > 0 ? '+' : '') . number_format($app > 0 ? $sp / $app * 100 : 0, 2, ',', '.') }}%) @endif
+                </td>
+            @endif
             <td style="text-align:center; font-size: 11pt;" class="g {{ $beda ? 'merah' : '' }}">
                 @if(($status[$r->id] ?? '') === 'belum_cocok') -
                 @elseif($beda || ($status[$r->id] ?? '') === 'beda') &#10007;

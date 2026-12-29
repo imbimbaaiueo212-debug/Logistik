@@ -124,30 +124,12 @@ class UnitKemitraanController extends Controller
      */
     public function store(Request $request)
 {
-    $validated = $request->validate([
-        'no_cab'            => 'nullable|string|max:100',
-        'bimba_aiueo_unit'  => 'nullable|string|max:150',
-        'status'            => 'nullable|string|max:100',
-        'no_telp_unit'      => 'nullable|string|max:50',
-        'email_unit'        => 'nullable|email|max:150',
-        'alamat_unit'       => 'nullable|string',
+    $validated = $request->validate(array_merge(
+        ['id_record' => 'required|string|max:50|unique:unit_kemitraan,id_record'],
+        $this->aturanForm()
+    ));
 
-        'nama_mitra'        => 'nullable|string|max:150',
-        'email'             => 'nullable|email|max:150',
-        'no_hp'             => 'nullable|string|max:50',
-        'no_rekening'       => 'nullable|string|max:100',
-
-        'nilai_lisensi'     => 'nullable|numeric',
-        'persen_mitra'      => 'nullable|numeric',
-        'persen_ypai'       => 'nullable|numeric',
-
-        'awal'              => 'nullable|date',
-        'akhir'             => 'nullable|date',
-    ]);
-
-    // Isi otomatis Status Pengelolaan & Mitra Pengelolaan
-    $validated['status_pengelolaan'] = $this->getStatusPengelolaan($validated['status'] ?? null);
-    $validated['mitra_pengelolaan']  = $this->getMitraPengelolaan($validated['status'] ?? null);
+    $validated = $this->isiOtomatis($validated);
 
     UnitKemitraan::create($validated);
 
@@ -155,6 +137,46 @@ class UnitKemitraanController extends Controller
         ->route('unit-kemitraan.index')
         ->with('success', 'Data Unit Kemitraan berhasil ditambahkan.');
 }
+
+    /** Aturan isian form Tambah/Edit Unit. */
+    private function aturanForm(): array
+    {
+        $teks = 'nullable|string|max:255';
+
+        return [
+            'no_cab' => 'nullable|string|max:100',
+            'bimba_aiueo_unit' => 'nullable|string|max:150',
+            'status' => 'nullable|string|max:100',
+            'ops' => 'nullable|string|max:50',
+            'status_pengelolaan' => 'nullable|string|max:50',
+            'mitra_pengelolaan' => 'nullable|string|max:100',
+            'no_telp_unit' => 'nullable|string|max:50',
+            'email_unit' => 'nullable|email|max:150',
+            'alamat_unit' => 'nullable|string',
+            'rt' => $teks, 'rw' => $teks, 'kel_desa' => $teks, 'kecamatan' => $teks,
+            'kab_kota' => $teks, 'provinsi' => $teks, 'kode_pos' => $teks,
+            'no_induk_mitra' => $teks, 'nama_mitra' => 'nullable|string|max:150',
+            'email' => 'nullable|email|max:150', 'no_hp' => 'nullable|string|max:50',
+            'vendor_stokis_1' => $teks, 'vendor_stokis_2' => $teks,
+            'nilai_lisensi' => 'nullable|numeric', 'persen_mitra' => 'nullable|numeric', 'persen_ypai' => 'nullable|numeric',
+            'awal' => 'nullable|date', 'akhir' => 'nullable|date', 'tutup' => 'nullable|date',
+            'bank' => $teks, 'no_rekening' => 'nullable|string|max:100', 'atas_nama' => $teks,
+            'marketing' => $teks, 'detail' => 'nullable|string', 'note' => 'nullable|string',
+        ];
+    }
+
+    /** Status/Mitra Pengelolaan: pakai isian form bila diisi, kalau kosong dihitung dari Jenis Unit. */
+    private function isiOtomatis(array $validated): array
+    {
+        if (empty($validated['status_pengelolaan'])) {
+            $validated['status_pengelolaan'] = $this->getStatusPengelolaan($validated['status'] ?? null);
+        }
+        if (empty($validated['mitra_pengelolaan'])) {
+            $validated['mitra_pengelolaan'] = $this->getMitraPengelolaan($validated['status'] ?? null);
+        }
+
+        return $validated;
+    }
 
     /**
      * Display the specified resource.
@@ -188,113 +210,14 @@ class UnitKemitraanController extends Controller
      */
     public function update(Request $request, UnitKemitraan $unitKemitraan)
 {
-    $validated = $request->validate([
-        'no_cab'           => 'nullable|string|max:100',
-        'bimba_aiueo_unit' => 'nullable|string|max:150',
-        'status'           => 'nullable|string|max:100',
-        'no_telp_unit'     => 'nullable|string|max:50',
-        'email_unit'       => 'nullable|email|max:150',
-        'alamat_unit'      => 'nullable|string',
-
-        'nama_mitra'       => 'nullable|string|max:150',
-        'email'            => 'nullable|email|max:150',
-        'no_hp'            => 'nullable|string|max:50',
-
-        // tambahkan validasi lain jika diperlukan
-    ]);
-
-    // Isi otomatis Status Pengelolaan & Mitra Pengelolaan
-    $validated['status_pengelolaan'] = $this->getStatusPengelolaan($validated['status'] ?? null);
-    $validated['mitra_pengelolaan']  = $this->getMitraPengelolaan($validated['status'] ?? null);
+    $validated = $request->validate($this->aturanForm());
+    $validated = $this->isiOtomatis($validated);
 
     $unitKemitraan->update($validated);
 
     return redirect()
         ->route('unit-kemitraan.index')
         ->with('success', 'Data Unit Kemitraan berhasil diperbarui.');
-}
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(UnitKemitraan $unitKemitraan)
-    {
-        $unitKemitraan->delete();
-
-        return redirect()->route('unit-kemitraan.index')
-                         ->with('success', 'Data Unit Kemitraan berhasil dihapus.');
-    }
-
-    public function importForm()
-{
-    return view('master::unit_kemitraan.import');
-}
-
-
-   public function import(Request $request)
-{
-    Log::info('======= MASUK METHOD import() =======');
-
-    ini_set('memory_limit', '512M');
-    set_time_limit(600);
-
-    try {
-        $request->validate([
-            'import_file' => 'required|file|max:30720',   // ← sesuaikan nama field
-        ]);
-
-        $file = $request->file('import_file');            // ← sesuaikan
-
-        if (!$file || !$file->isValid()) {
-            return response()->json(['message' => 'File tidak valid'], 422);
-        }
-
-        $path = $file->getRealPath();
-        $extension = strtolower($file->getClientOriginalExtension());
-
-        Log::info('File diterima', [
-            'original_name' => $file->getClientOriginalName(),
-            'size'          => $file->getSize(),
-            'mime'          => $file->getMimeType(),
-            'extension'     => $extension,
-        ]);
-
-        if (!in_array($extension, ['csv', 'txt', 'xlsx', 'xls'])) {
-            return response()->json(['message' => 'Format file tidak didukung'], 422);
-        }
-
-        $import = new \App\Modules\Master\Imports\UnitKemitraanImport();
-
-        // Karena file kamu CSV dengan delimiter ;, paksa CSV
-        // Kalau nanti ada Excel (.xlsx) juga, bisa deteksi extension
-        if (in_array($extension, ['csv', 'txt'])) {
-            Excel::import($import, $path, null, \Maatwebsite\Excel\Excel::CSV);
-        } else {
-            Excel::import($import, $path); // untuk xlsx/xls
-        }
-
-        $summary = $import->getSummary();
-
-        Log::info('Import selesai', $summary);
-
-        return redirect()->back()->with('success', 
-            "Import berhasil! Success: {$summary['success']}, Failed: {$summary['failed']}, Skipped: {$summary['skipped']}"
-        );
-
-        // atau kalau mau JSON:
-        // return response()->json(['message' => 'Import berhasil', 'summary' => $summary]);
-
-    } catch (\Illuminate\Validation\ValidationException $e) {
-        return back()->withErrors($e->errors())->withInput();
-
-    } catch (\Throwable $e) {
-        Log::error('Import GAGAL TOTAL', [
-            'message' => $e->getMessage(),
-            'line'    => $e->getLine(),
-        ]);
-
-        return back()->with('error', 'Import gagal: ' . $e->getMessage());
-    }
 }
 
 private function getStatusPengelolaan(?string $status): ?string

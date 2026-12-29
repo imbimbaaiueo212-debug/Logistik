@@ -99,4 +99,46 @@ class UserExportController extends Controller
             }
         }
     }
+
+    /** Kolom yang boleh diubah dari form Edit. */
+    private const KOLOM_EDIT = [
+        'user_login', 'user_email', 'display_name', 'first_name', 'last_name', 'roles',
+        'billing_first_name', 'billing_last_name', 'billing_email', 'billing_phone', 'billing_address_1', 'billing_city',
+        'shipping_first_name', 'shipping_last_name',
+    ];
+
+    public function edit($id)
+    {
+        $user = UserExportBimbaShop::query()->where('ID', $id)->firstOrFail();
+
+        return view('master::user-export.edit', ['user' => $user, 'kolom' => self::KOLOM_EDIT]);
+    }
+
+    public function update(Request $request, $id)
+    {
+        $user = UserExportBimbaShop::query()->where('ID', $id)->firstOrFail();
+
+        $rules = [];
+        foreach (self::KOLOM_EDIT as $k) {
+            $rules[$k] = in_array($k, ['user_email', 'billing_email'], true) ? 'nullable|email|max:255' : 'nullable|string|max:500';
+        }
+        $data = $request->validate($rules);
+
+        // roles dirapikan: pisah koma, tanpa spasi berlebih
+        if (array_key_exists('roles', $data)) {
+            $data['roles'] = implode(', ', array_filter(array_map('trim', explode(',', (string) $data['roles']))));
+        }
+
+        UserExportBimbaShop::query()->where('ID', $id)->update($data);
+
+        return redirect()->route('user.export', ['search' => $id])
+            ->with('success', "✅ User {$id} berhasil diperbarui.");
+    }
+
+    public function destroy($id)
+    {
+        UserExportBimbaShop::query()->where('ID', $id)->delete();
+
+        return redirect()->back()->with('success', "✅ User {$id} dihapus.");
+    }
 }

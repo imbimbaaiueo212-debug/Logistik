@@ -11,6 +11,7 @@ use App\Modules\Order\Support\RumahJakarta;
 use App\Modules\Master\Models\UnitNamaMismatch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Menu Penjualan: dua halaman saja.
@@ -39,6 +40,8 @@ class PenjualanController extends Controller
         if (! in_array($rumah, self::RUMAH_JAKARTA, true)) {
             $rumah = '';
         }
+
+        $this->lengkapiStatusSync();
 
         $relasi = ['items.product', 'casdana' => fn ($q) => $q->select('id', 'invoice_number', 'payment_date', 'amount', 'status', 'payment_channel', 'customer')];
 
@@ -101,6 +104,7 @@ class PenjualanController extends Controller
             'listNamaUnit'    => $kolom('nama_unit'),
             'listGrup'        => $kolom('grup'),
             'mismatchNoCab'   => $mismatchNoCab,
+            'persetujuan'     => $this->persetujuan($data),
         ]);
     }
 
@@ -113,6 +117,8 @@ class PenjualanController extends Controller
         if (! in_array($vendor, self::VENDOR, true)) {
             $vendor = '';
         }
+
+        $this->lengkapiStatusSync();
 
         $data = $this->gabung(
             $request,
@@ -142,6 +148,7 @@ class PenjualanController extends Controller
             'listNamaUnit'    => $kolom('nama_unit'),
             'listGrup'        => $kolom('grup'),
             'mismatchNoCab'   => $mismatchNoCab,
+            'persetujuan'     => $this->persetujuan($data),
         ]);
     }
 
@@ -230,8 +237,125 @@ class PenjualanController extends Controller
     }
 
     // =====================================================================
+    // SYNC PER BATCH (dipanggil berulang dari tombol Sync Data lewat AJAX).
+    // Tiap permintaan hanya memproses sebagian kecil order, jadi tidak kena Request Timeout
+    // walau data biMBA Shop sudah jutaan baris. Logika pembuatan data sama dengan sync lama.
+    //   langkah = mulai | jkt | pasif | puw
+    //   setelah = order_id terakhir dari batch sebelumnya (untuk jkt / pasif)
+    // =====================================================================
+    public function syncJakartaBatch(Request $request)
+    {
+        @set_time_limit(0);
+        @ini_set('memory_limit', '1024M');
+
+        $langkah = (string) $request->input('langkah');
+        $setelah = $request->input('setelah');
+        $limit   = 50;
+
+        try {
+            if ($langkah === 'mulai') {
+                // Rapikan data lama: wallet -> DEPOSIT, other -> LICENSI (sebelumnya MANUAL)
+                foreach (array_map(fn ($r) => RumahJakarta::header($r), RumahJakarta::SEMUA) as $kelas) {
+                    try {
+                        $kelas::where('status_pembayaran', 'MANUAL')->whereRaw("LOWER(TRIM(jenis_bank)) = 'wallet'")->update(['status_pembayaran' => 'DEPOSIT']);
+                        $kelas::where('status_pembayaran', 'MANUAL')->whereRaw("LOWER(TRIM(jenis_bank)) = 'other'")->update(['status_pembayaran' => 'LICENSI']);
+                    } catch (\Throwable $e) {
+                        \Log::warning('Backfill status bayar gagal: ' . $e->getMessage());
+                    }
+                }
+
+                return response()->json(['ok' => true, 'selesai' => true]);
+            }
+
+            if ($langkah === 'jkt' || $langkah === 'pasif') {
+                $kontroler = $langkah === 'jkt'
+                    ? app(JakartaAktifController::class)
+                    : app(JakartaPasifController::class);
+                $kontroler->batasSync = ['setelah' => $setelah, 'limit' => $limit];
+
+                $langkah === 'jkt'
+                    ? $kontroler->syncJktFromBimbashop()
+                    : $kontroler->syncJktPasifFromBimbashop();
+
+                session()->forget(['success', 'error']);
+
+                return response()->json(['ok' => true] + $kontroler->hasilBatch);
+            }
+
+            if ($langkah === 'puw') {
+                app(\App\Modules\Kalender\Http\Controllers\KalenderPuwController::class)->syncKeJakartaAktif();
+                $pesan = session('success');
+                session()->forget(['success', 'error']);
+
+                return response()->json(['ok' => true, 'selesai' => true, 'pesan' => $pesan ?: 'Selesai.']);
+            }
+
+            return response()->json(['ok' => false, 'pesan' => 'Langkah tidak dikenal.'], 422);
+        } catch (\Throwable $e) {
+            \Log::error("Sync Jakarta batch ({$langkah}) gagal: " . $e->getMessage());
+
+            return response()->json(['ok' => false, 'pesan' => $e->getMessage()], 500);
+        }
+    }
+
+    // =====================================================================
+    // SYNC LOGISTIK PER BATCH (tombol Sync Data di halaman Logistik, lewat AJAX).
+    //   langkah = aktif | pasif ; setelah = order_id terakhir dari batch sebelumnya
+    // =====================================================================
+    public function syncLogistikBatch(Request $request)
+    {
+        @set_time_limit(0);
+        @ini_set('memory_limit', '1024M');
+
+        $langkah = (string) $request->input('langkah');
+        $setelah = $request->input('setelah');
+
+        try {
+            if (! in_array($langkah, ['aktif', 'pasif'], true)) {
+                return response()->json(['ok' => false, 'pesan' => 'Langkah tidak dikenal.'], 422);
+            }
+
+            $kontroler = $langkah === 'aktif'
+                ? app(LogistikAktifController::class)
+                : app(LogistikPasifController::class);
+            $kontroler->batasSync = ['setelah' => $setelah, 'limit' => 50];
+            $kontroler->syncLgFromBimbashop();
+
+            session()->forget(['success', 'error']);
+
+            return response()->json(['ok' => true] + $kontroler->hasilBatch);
+        } catch (\Throwable $e) {
+            \Log::error("Sync Logistik batch ({$langkah}) gagal: " . $e->getMessage());
+
+            return response()->json(['ok' => false, 'pesan' => $e->getMessage()], 500);
+        }
+    }
+
+    // =====================================================================
     // Helper
     // =====================================================================
+
+    /** Baris baru hasil sync belum punya status_sync: hitung (dibatasi agar halaman tetap cepat). Gagal = diabaikan. */
+    private function lengkapiStatusSync(): void
+    {
+        try {
+            app(\App\Modules\Import\Services\PerbaruiStatusHeader::class)->lengkapiKosong(2000);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /** Persetujuan admin untuk order di halaman ini, kuncinya order_id (= id_pesan). */
+    private function persetujuan($data)
+    {
+        if (! Schema::hasTable('status_sync_persetujuan')) {
+            return collect();
+        }
+        $ids = $data->getCollection()->pluck('id_pesan')->map(fn ($v) => trim((string) $v))->filter()->unique()->values()->all();
+
+        return $ids ? DB::table('status_sync_persetujuan')->whereIn('order_id', $ids)
+            ->get()->keyBy('order_id') : collect();
+    }
 
     /** Filter yang sama dengan halaman lama; kolomnya ada di semua tabel Jakarta & Logistik. */
     private function terapkanFilter($q, Request $r): void
@@ -241,7 +365,7 @@ class PenjualanController extends Controller
                 $q->where($f, 'like', '%' . $r->input($f) . '%');
             }
         }
-        foreach (['status_pembayaran', 'status_pesan', 'validasi', 'grup', 'jenis_bank'] as $f) {
+        foreach (['status_pembayaran', 'status_pesan', 'status_sync', 'validasi', 'grup', 'jenis_bank'] as $f) {
             if ($r->filled($f)) {
                 $q->where($f, $r->input($f));
             }

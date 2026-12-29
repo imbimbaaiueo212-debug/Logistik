@@ -36,6 +36,47 @@ class PenyesuaianHargaBatch extends Model
         return $this->belongsTo(Supplier::class, 'supplier_id');
     }
 
+    /** Singkatan supplier untuk nomor surat: "Menuju bIMBA Abadi" -> MBA, "BEJ Printing" -> BEJ. */
+    public static function kodeSupplier(?string $nama): string
+    {
+        $kata = preg_split('/[^A-Za-z0-9]+/', trim((string) $nama), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        // buang badan usaha di depan nama
+        while ($kata && in_array(strtoupper($kata[0]), ['PT', 'CV', 'UD', 'TOKO', 'TB', 'PD'], true) && count($kata) > 1) {
+            array_shift($kata);
+        }
+        if (! $kata) {
+            return 'SUP';
+        }
+        // kata pertama sudah singkatan (huruf besar semua, 2-5 huruf): pakai itu
+        if (preg_match('/^[A-Z]{2,5}$/', $kata[0])) {
+            return $kata[0];
+        }
+
+        return strtoupper(mb_substr(implode('', array_map(fn ($k) => mb_substr($k, 0, 1), $kata)), 0, 4));
+    }
+
+    /**
+     * Nomor surat otomatis: <urut 3 digit>/<kode supplier>/HB/<bulan romawi>/<tahun>, mis. 002/BEJ/HB/XII/2026.
+     * Urutan berjalan per tahun (semua supplier), berdasarkan tahun tanggal surat. Panggil di dalam transaksi.
+     */
+    public static function buatNomorSurat(?int $supplierId, $tanggal = null): string
+    {
+        $tgl = $tanggal ? \Illuminate\Support\Carbon::parse($tanggal) : now();
+        $tahun = $tgl->format('Y');
+        $romawi = [1 => 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][(int) $tgl->format('n')];
+
+        $maks = 0;
+        foreach (static::where('nomor_surat', 'like', '%/' . $tahun)->lockForUpdate()->pluck('nomor_surat') as $no) {
+            if (preg_match('#^(\d+)/#', trim((string) $no), $m)) {
+                $maks = max($maks, (int) $m[1]);
+            }
+        }
+
+        $kode = static::kodeSupplier(optional(Supplier::find($supplierId))->nama_supplier);
+
+        return str_pad((string) ($maks + 1), 3, '0', STR_PAD_LEFT) . '/' . $kode . '/HB/' . $romawi . '/' . $tahun;
+    }
+
     /** Nomor RA otomatis: RA<yymmdd>-<urut harian>, mis. RA261125-01. Panggil di dalam transaksi. */
     public static function buatNoRa(): string
     {

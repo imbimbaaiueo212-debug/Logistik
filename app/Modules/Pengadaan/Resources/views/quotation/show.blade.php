@@ -51,6 +51,25 @@
         Total: Rp {{ number_format($quotation->total, 0, ',', '.') }}
     </div>
 
+    @php
+        $poQ = \Illuminate\Support\Facades\Schema::hasColumn('purchase_orders', 'quotation_id')
+            ? \App\Modules\Pengadaan\Models\PurchaseOrder::where('quotation_id', $quotation->id)->get()
+            : collect();
+    @endphp
+    @if($poQ->isNotEmpty())
+        <div class="mt-6 border-t pt-4">
+            <h3 class="font-semibold mb-2">Pesanan (PO) dari quotation ini</h3>
+            @foreach($poQ as $po)
+                @php [$stTeks, $stKelas] = app(\App\Modules\Pengadaan\Services\PoSelisih::class)->statusPo($po); @endphp
+                <div class="my-1">
+                    <a href="{{ route('po.show', $po->id) }}" class="text-blue-700 underline">PO #{{ $po->id }}</a>
+                    <span class="{{ $stKelas }} text-white text-xs px-2 py-0.5 rounded">{{ $stTeks }}</span>
+                    <span class="text-sm text-gray-500">&middot; Rp {{ number_format($po->total, 0, ',', '.') }}</span>
+                </div>
+            @endforeach
+        </div>
+    @endif
+
 </div>
 
 @endsection

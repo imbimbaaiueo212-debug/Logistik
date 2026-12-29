@@ -31,7 +31,27 @@ trait ManualOrderSyncHelpers
  * - Isi payment_date jika Casdana SETTLED/SUCCESS
  * - Matching: billing_last_name (no_cab) + product_sku (edisi majalah)
  */
-public function syncManualFromBimbashopCasdana()
+/** Daftar order_id Shop yang memuat item Majalah (dipakai sinkron bertahap; berat di tabel besar, jadi di-cache). */
+public function daftarOrderIdMajalah(): array
+{
+    return DB::table('bimbashop_orders')->where($this->filterMajalahSql())->distinct()->pluck('order_id')->map(fn ($v) => (string) $v)->all();
+}
+
+private function filterMajalahSql(): \Closure
+{
+    return function ($q) {
+        $q->where(function ($w) {
+            $w->where('item_sku', 'like', 'M%')
+              ->orWhere('item_name', 'like', '%Majalah%')
+              ->orWhere('item_name', 'like', '%Sahabat biMBA%');
+        })->where(function ($w) {
+            $w->whereRaw("item_sku REGEXP '[Mm] ?[0-9][0-9]'")
+              ->orWhereRaw("item_name REGEXP '[Mm] ?[0-9][0-9]'");
+        });
+    };
+}
+
+public function syncManualFromBimbashopCasdana(?array $daftarOrderIdDiberi = null)
 {
     $updated = 0;
     $skippedNoCasdana = 0;
@@ -40,12 +60,30 @@ public function syncManualFromBimbashopCasdana()
     // =====================================================
     // 1. Ambil semua order Bimbashop yang punya item Majalah
     // =====================================================
-    $majalahOrders = BimbashopOrder::where(function ($q) {
-            $q->where('item_sku', 'like', 'M%')
+    // Tabel order Shop bisa berisi puluhan/ratusan ribu baris, jadi TIDAK dimuat sekaligus ke memori:
+    // ambil dulu daftar order_id-nya, lalu baca barisnya per 300 order lewat query builder (bukan model Eloquent).
+    // Baris yang tidak punya kode edisi (M + 2-4 angka) di SKU / nama memang dilewati pada langkah 3,
+    // jadi disaring langsung di SQL.
+    $filterMajalah = function ($q) {
+        $q->where(function ($w) {
+            $w->where('item_sku', 'like', 'M%')
               ->orWhere('item_name', 'like', '%Majalah%')
               ->orWhere('item_name', 'like', '%Sahabat biMBA%');
-        })
-        ->get()
+        })->where(function ($w) {
+            $w->whereRaw("item_sku REGEXP '[Mm] ?[0-9][0-9]'")
+              ->orWhereRaw("item_name REGEXP '[Mm] ?[0-9][0-9]'");
+        });
+    };
+
+    $daftarOrderId = $daftarOrderIdDiberi !== null
+        ? collect($daftarOrderIdDiberi)
+        : DB::table('bimbashop_orders')->where($filterMajalah)->distinct()->pluck('order_id');
+
+    foreach ($daftarOrderId->chunk(300) as $kelompokId) {
+    $majalahOrders = DB::table('bimbashop_orders')
+        ->whereIn('order_id', $kelompokId->all())
+        ->where($filterMajalah)
+        ->get(['order_id', 'item_sku', 'item_name', 'billing_last_name'])
         ->groupBy('order_id');
 
     foreach ($majalahOrders as $orderId => $items) {
@@ -173,6 +211,7 @@ public function syncManualFromBimbashopCasdana()
             }
         }
     }
+    } // akhir kelompok 300 order
 
     return [
         'updated'            => $updated,

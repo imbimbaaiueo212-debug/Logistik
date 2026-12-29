@@ -325,4 +325,6 @@ Route::prefix('kalender')
         // ---------------------------- REPORT ANGKA CETAK
         Route::get('/report-angka-cetak', [KalenderReportAngkaCetakController::class, 'reportAngkaCetak'])
             ->name('report-angka-cetak');
+        Route::get('/report-angka-cetak/pdf', [KalenderReportAngkaCetakController::class, 'reportAngkaCetakPdf'])
+            ->name('report-angka-cetak.pdf');
     });

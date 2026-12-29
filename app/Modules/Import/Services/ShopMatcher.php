@@ -111,7 +111,9 @@ class ShopMatcher
 
         $this->shop = ['majalah' => [], 'kalender' => []];
 
-        $rows = BimbashopOrder::query()
+        // Tabel Shop bisa berisi ratusan ribu baris. Dibaca per 5.000 baris lewat query builder
+        // (bukan model Eloquent) dan hanya baris yang mungkin Majalah / Kalender, supaya memori tidak habis.
+        \Illuminate\Support\Facades\DB::table('bimbashop_orders')
             ->whereNotNull('billing_last_name')
             ->where('billing_last_name', '!=', '')
             ->where(function ($q) {
@@ -122,29 +124,38 @@ class ShopMatcher
                        ->where('status', 'not like', '%refund%');
                 });
             })
+            ->where(function ($q) {
+                // pra-saring (lebih longgar dari pengecekan akhir di PHP): kode edisi M###, atau item Kalender
+                $q->whereRaw("item_sku REGEXP '[Mm] ?[0-9][0-9]'")
+                  ->orWhereRaw("item_name REGEXP '[Mm] ?[0-9][0-9]'")
+                  ->orWhere('item_name', 'like', '%kalender%')
+                  ->orWhere('item_sku', 'like', 'KAL%')
+                  ->orWhere('item_sku', 'like', 'KLD%');
+            })
             ->orderBy('order_date')
             ->orderBy('id')
-            ->get(['order_id', 'order_date', 'billing_last_name', 'item_sku', 'item_name']);
+            ->select(['id', 'order_id', 'order_date', 'billing_last_name', 'item_sku', 'item_name'])
+            ->chunk(5000, function ($rows) {
+                foreach ($rows as $r) {
+                    $key = self::noCabKey($r->billing_last_name);
+                    if ($key === '') {
+                        continue;
+                    }
 
-        foreach ($rows as $r) {
-            $key = self::noCabKey($r->billing_last_name);
-            if ($key === '') {
-                continue;
-            }
+                    if (self::isKalenderItem($r->item_sku, $r->item_name)) {
+                        $tahun = self::tahunFrom($r->item_sku, $r->item_name);
+                        if ($tahun) {
+                            $this->shop['kalender'][$tahun][$key] ??= ['order_id' => $r->order_id, 'order_date' => $r->order_date];
+                        }
+                        continue;
+                    }
 
-            if (self::isKalenderItem($r->item_sku, $r->item_name)) {
-                $tahun = self::tahunFrom($r->item_sku, $r->item_name);
-                if ($tahun) {
-                    $this->shop['kalender'][$tahun][$key] ??= ['order_id' => $r->order_id, 'order_date' => $r->order_date];
+                    $edisi = self::edisiFrom($r->item_sku, $r->item_name);
+                    if ($edisi) {
+                        $this->shop['majalah'][strtoupper($edisi)][$key] ??= ['order_id' => $r->order_id, 'order_date' => $r->order_date];
+                    }
                 }
-                continue;
-            }
-
-            $edisi = self::edisiFrom($r->item_sku, $r->item_name);
-            if ($edisi) {
-                $this->shop['majalah'][strtoupper($edisi)][$key] ??= ['order_id' => $r->order_id, 'order_date' => $r->order_date];
-            }
-        }
+            });
 
         return $this->shop;
     }
