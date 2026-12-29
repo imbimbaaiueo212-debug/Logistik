@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('content')
 <div class="max-w-xl mx-auto bg-white rounded-2xl shadow p-8 mt-8">
@@ -28,14 +28,7 @@
 
         <div id="moduleWrap">
             <label class="block text-sm font-medium mb-2">Akses Modul</label>
-            @foreach($modules as $m)
-                <label class="flex items-center gap-2 mb-1">
-                    <input type="{{ in_array($user->role, ['customer','pic']) ? 'radio' : 'checkbox' }}"
-                           name="modules[]" value="{{ $m->id }}"
-                           {{ $user->modules->contains($m->id) ? 'checked' : '' }}>
-                    {{ $m->name }}
-                </label>
-            @endforeach
+            @include('master::users._modul_akses', ['tipe' => in_array($user->role, ['customer','pic']) ? 'radio' : 'checkbox'])
         </div>
 
         <button type="submit" class="mt-6 bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-xl">

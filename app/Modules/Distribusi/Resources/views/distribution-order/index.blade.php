@@ -13,15 +13,17 @@
         $menus = [
             ['route' => 'distribution-order.jakarta-aktif', 'title' => 'Jakarta Aktif', 'subtitle' => 'Distribution Order Jakarta Aktif'],
             ['route' => 'distribution-order.jakarta-pasif', 'title' => 'Jakarta Pasif', 'subtitle' => 'Distribution Order Jakarta Pasif'],
-            ['route' => 'distribution-order.intervio', 'title' => 'InterVio (DLC)', 'subtitle' => 'Distribution Order DLC'],
-            ['route' => 'distribution-order.ebt', 'title' => 'English biMBA Talk', 'subtitle' => 'Distribution Order EBT'],
+            ['route' => 'distribution-order.rumah', 'param' => 'dlc', 'title' => 'InterVio (DLC)', 'subtitle' => 'Distribution Order DLC'],
+            ['route' => 'distribution-order.rumah', 'param' => 'ebt', 'title' => 'English biMBA Talk', 'subtitle' => 'Distribution Order EBT'],
+            ['route' => 'distribution-order.rumah', 'param' => 'logistik-aktif', 'title' => 'Logistik Aktif', 'subtitle' => 'Distribution Order Logistik Aktif'],
+            ['route' => 'distribution-order.rumah', 'param' => 'logistik-pasif', 'title' => 'Logistik Pasif', 'subtitle' => 'Distribution Order Logistik Pasif'],
             ['route' => 'distribution-order.manual', 'title' => 'Manual', 'subtitle' => 'Distribution Order Manual (Majalah / Modul / Sertifikat)', 'icon' => 'box'],
         ];
     @endphp
 
-    <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+    <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         @foreach ($menus as $menu)
-            <a href="{{ route($menu['route']) }}"
+            <a href="{{ route($menu['route'], $menu['param'] ?? []) }}"
                class="group bg-white rounded-2xl shadow-card p-6 hover:shadow-lg transition-all flex flex-col">
                 <div class="w-12 h-12 rounded-xl bg-navy-800/10 text-navy-800 flex items-center justify-center mb-4 group-hover:bg-navy-800 group-hover:text-white transition-colors">
                     @if (($menu['icon'] ?? 'truck') === 'box')

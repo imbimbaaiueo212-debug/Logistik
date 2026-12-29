@@ -63,7 +63,7 @@
         <div class="min-w-0">
             <h1 class="text-2xl sm:text-[28px] leading-tight font-bold text-navy-950">Edit Manual Modul</h1>
             <p class="mt-1 text-sm text-navy-950/55">
-                ID Manual: <strong class="text-navy-950">MM-{{ str_pad($order->id, 5, '0', STR_PAD_LEFT) }}</strong>
+                ID Manual: <strong class="text-navy-950">{{ $order->manual_id ?: 'MM-' . str_pad($order->id, 5, '0', STR_PAD_LEFT) }}</strong>
                 @if($order->order_id)
                     &middot; Order ID: <span class="text-rust-600 font-medium">{{ $order->order_id }}</span>
                 @endif
@@ -79,7 +79,7 @@
     {{-- ============ FLASH ============ --}}
     @if(session('error'))
         <div class="mt-6 bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl text-sm">
-            {!! session('error') !!}
+            {!! \App\Support\HtmlAman::bersih(session('error')) !!}
         </div>
     @endif
 
@@ -103,9 +103,18 @@
                     <div class="section-title">General</div>
                     <div class="space-y-4">
                         <div>
+                            <label class="field-label">Jenis Order <span style="color:#dc2626">*</span></label>
+                            <div class="flex gap-4 text-sm" style="padding-top:4px">
+                                <label class="flex items-center gap-2"><input type="radio" name="jenis_order" value="pasif" required {{ old('jenis_order', !empty($order->jenis_pasif) ? 'pasif' : 'aktif') === 'pasif' ? 'checked' : '' }}> Pasif</label>
+                                <label class="flex items-center gap-2"><input type="radio" name="jenis_order" value="aktif" required {{ old('jenis_order', !empty($order->jenis_pasif) ? 'pasif' : 'aktif') === 'aktif' ? 'checked' : '' }}> Aktif</label>
+                            </div>
+                            <p class="text-xs text-navy-950/40 mt-1">Pasif: SKU tampil ...JKTP dan ID Pesanan dicocokkan otomatis dari biMBA Shop.</p>
+                        </div>
+
+                        <div>
                             <label class="field-label">ID Manual</label>
                             <input type="text" class="field-input"
-                                value="MM-{{ str_pad($order->id, 5, '0', STR_PAD_LEFT) }}" disabled>
+                                value="{{ $order->manual_id ?: 'MM-' . str_pad($order->id, 5, '0', STR_PAD_LEFT) }}" disabled>
                         </div>
 
                         <div>

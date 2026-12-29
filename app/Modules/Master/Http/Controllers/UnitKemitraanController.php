@@ -138,6 +138,7 @@ class UnitKemitraanController extends Controller
         ->with('success', 'Data Unit Kemitraan berhasil ditambahkan.');
 }
 
+
     /** Aturan isian form Tambah/Edit Unit. */
     private function aturanForm(): array
     {
@@ -218,6 +219,89 @@ class UnitKemitraanController extends Controller
     return redirect()
         ->route('unit-kemitraan.index')
         ->with('success', 'Data Unit Kemitraan berhasil diperbarui.');
+}
+
+    /**
+     * Remove the specified resource from storage.
+     */
+    public function destroy(UnitKemitraan $unitKemitraan)
+    {
+        $unitKemitraan->delete();
+
+        return redirect()->route('unit-kemitraan.index')
+                         ->with('success', 'Data Unit Kemitraan berhasil dihapus.');
+    }
+
+    public function importForm()
+{
+    return view('master::unit_kemitraan.import');
+}
+
+
+   public function import(Request $request)
+{
+    Log::info('======= MASUK METHOD import() =======');
+
+    ini_set('memory_limit', '512M');
+    set_time_limit(600);
+
+    try {
+        $request->validate([
+            'import_file' => 'required|file|max:30720',   // ← sesuaikan nama field
+        ]);
+
+        $file = $request->file('import_file');            // ← sesuaikan
+
+        if (!$file || !$file->isValid()) {
+            return response()->json(['message' => 'File tidak valid'], 422);
+        }
+
+        $path = $file->getRealPath();
+        $extension = strtolower($file->getClientOriginalExtension());
+
+        Log::info('File diterima', [
+            'original_name' => $file->getClientOriginalName(),
+            'size'          => $file->getSize(),
+            'mime'          => $file->getMimeType(),
+            'extension'     => $extension,
+        ]);
+
+        if (!in_array($extension, ['csv', 'txt', 'xlsx', 'xls'])) {
+            return response()->json(['message' => 'Format file tidak didukung'], 422);
+        }
+
+        $import = new \App\Modules\Master\Imports\UnitKemitraanImport();
+
+        // Karena file kamu CSV dengan delimiter ;, paksa CSV
+        // Kalau nanti ada Excel (.xlsx) juga, bisa deteksi extension
+        if (in_array($extension, ['csv', 'txt'])) {
+            Excel::import($import, $path, null, \Maatwebsite\Excel\Excel::CSV);
+        } else {
+            Excel::import($import, $path); // untuk xlsx/xls
+        }
+
+        $summary = $import->getSummary();
+
+        Log::info('Import selesai', $summary);
+
+        return redirect()->back()->with('success', 
+            "Import berhasil! Success: {$summary['success']}, Failed: {$summary['failed']}, Skipped: {$summary['skipped']}"
+        );
+
+        // atau kalau mau JSON:
+        // return response()->json(['message' => 'Import berhasil', 'summary' => $summary]);
+
+    } catch (\Illuminate\Validation\ValidationException $e) {
+        return back()->withErrors($e->errors())->withInput();
+
+    } catch (\Throwable $e) {
+        Log::error('Import GAGAL TOTAL', [
+            'message' => $e->getMessage(),
+            'line'    => $e->getLine(),
+        ]);
+
+        return back()->with('error', 'Import gagal: ' . $e->getMessage());
+    }
 }
 
 private function getStatusPengelolaan(?string $status): ?string

@@ -32,6 +32,7 @@ Route::prefix('order-manual-modul')
         Route::get('/manual/{id}/edit', [ManualModulOrderController::class, 'manualEdit'])->name('manual.edit');
         Route::put('/manual/{id}', [ManualModulOrderController::class, 'manualUpdate'])->name('manual.update');
         Route::post('/manual/{id}/pic', [ManualModulOrderController::class, 'simpanPic'])->name('manual.pic');
+        Route::post('/manual/{id}/id-pesan', [ManualModulOrderController::class, 'simpanIdPesan'])->name('manual.id-pesan');
         Route::post('/manual/{id}/sku-dicopy', [ManualModulOrderController::class, 'tandaiSkuDicopy'])->name('manual.sku-dicopy');
         
         Route::post('/manual/sync-bimbashop-casdana', [ManualModulSyncController::class, 'runSyncModul'])
@@ -59,7 +60,6 @@ Route::prefix('order-manual-modul')
         Route::get('/search-products', [ManualModulOrderController::class, 'searchProducts'])->name('search-products');
 
         // ✅ BENAR
-        Route::get('/realisasi', [ManualModulRealisasiController::class, 'realisasi'])->name('realisasi');
         Route::get('/realisasi', [ManualModulRealisasiController::class, 'realisasi'])->name('realisasi');
         Route::get('/realisasi/picking-list/{id}', [ManualModulRealisasiController::class, 'printPickingList'])->name('realisasi.picking-list');
         Route::get('/realisasi/print-prising', [ManualModulRealisasiController::class, 'printPrising'])->name('realisasi.print-prising');

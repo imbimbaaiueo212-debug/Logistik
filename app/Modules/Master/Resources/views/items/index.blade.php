@@ -1,111 +1,111 @@
 @extends('layouts.panel')
 
-@section('title', 'Item')
+@section('title', 'New Item')
 
 @section('content')
-<div class="bg-white rounded-2xl shadow p-6">
-    @if(session('success'))<div class="mb-4 p-3 bg-green-100 text-green-700 rounded">{{ session('success') }}</div>@endif
-    @if(session('item_baru'))
-        <div class="mb-4 p-3 bg-yellow-50 border border-yellow-300 text-yellow-800 rounded flex items-center justify-between gap-3">
-            <span>Item <b>{{ session('item_baru') }}</b> belum punya harga. Harga diisi lewat Penyesuaian Harga.</span>
-            <a href="{{ route('penyesuaian-harga.index') }}" class="bg-yellow-500 text-white px-3 py-1 rounded whitespace-nowrap">Buka Penyesuaian Harga Beli</a>
-        </div>
-    @endif
-    @if(session('error'))<div class="mb-4 p-3 bg-red-100 text-red-700 rounded">{{ session('error') }}</div>@endif
-    @if($errors->any())<div class="mb-4 p-3 bg-red-100 text-red-700 rounded">{{ $errors->first() }}</div>@endif
+@include('partials.page-header', [
+    'title'     => 'New Item',
+    'subtitle'  => 'Item baru yang belum masuk Master Produk, dikelompokkan per Tanggal Rilis (satu wadah, satu bukti). Setelah disetujui, item pindah ke menu Update Item.',
+    'primary'   => ['url' => route('items.create'), 'label' => 'Tambah Item'],
+    'secondary' => ['url' => route('items.semua'), 'label' => 'Semua Item'],
+])
 
-    <div class="flex flex-wrap justify-between gap-3 mb-2 items-center">
-        <div>
-            <h3 class="text-xl font-semibold">Item</h3>
-            <p class="text-sm text-gray-500">Data produk tanpa harga. Perubahan di sini otomatis tampil di Master Produk (Rekap). Harga hanya lewat Penyesuaian Harga.</p>
-        </div>
-        <div class="flex gap-2 items-center">
-            <a href="{{ route('items.export') }}" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">Export</a>
-            <form action="{{ route('items.import') }}" method="POST" enctype="multipart/form-data" class="flex gap-2">
-                @csrf
-                <input type="file" name="file" required class="border p-1 rounded">
-                <button class="bg-blue-500 text-white px-3 rounded" onclick="return confirm('Import item? Label yang sudah ada diperbarui, label baru dibuat. Kolom harga diabaikan.')">Import</button>
-            </form>
-            <a href="{{ route('items.create') }}" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">+ Tambah</a>
-        </div>
-    </div>
+@include('partials.flash')
+@if(session('item_baru'))
+    <div class="mb-4 p-3 bg-yellow-50 border border-yellow-300 text-yellow-800 rounded-xl text-sm">Item <b>{{ session('item_baru') }}</b> belum punya harga. Harga diisi lewat Quotation.</div>
+@endif
+@if($errors->any())<div class="mb-4 p-3 bg-red-100 text-red-700 rounded-xl text-sm">{{ $errors->first() }}</div>@endif
 
-    <form method="GET" class="flex flex-wrap gap-3 my-5 items-end">
-        @foreach([['jenis', 'Jenis', $jenisList], ['kategori', 'Kategori', $kategoriList], ['sub_kategori', 'Sub Kategori', $subKategoriList]] as [$nm, $lb, $daftar])
-            <div>
-                <label class="block text-sm font-medium mb-1">{{ $lb }}</label>
-                <select name="{{ $nm }}" class="border rounded px-3 py-2">
-                    <option value="">Semua</option>
-                    @foreach($daftar as $v)<option value="{{ $v }}" @selected(request($nm) == $v)>{{ $v }}</option>@endforeach
-                </select>
-            </div>
-        @endforeach
+@php
+    $inp = 'border border-gray-300 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#E85D2A]/40';
+    $bulanNama = [1=>'Januari',2=>'Februari',3=>'Maret',4=>'April',5=>'Mei',6=>'Juni',7=>'Juli',8=>'Agustus',9=>'September',10=>'Oktober',11=>'November',12=>'Desember'];
+    $statusPilihan = ['menunggu' => 'Ada yang menunggu persetujuan', 'ditolak' => 'Ada yang ditolak', 'disetujui' => 'Disetujui semua'];
+@endphp
+
+<form method="GET" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-4">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
-            <label class="block text-sm font-medium mb-1">Cari (label / nama / SKU)</label>
-            <input type="text" name="cari" value="{{ request('cari') }}" class="border rounded px-3 py-2">
-        </div>
-        <div>
-            <label class="block text-sm font-medium mb-1">Tampilkan</label>
-            <select name="per_page" class="border rounded px-3 py-2">
-                @foreach([20, 50, 100, 250, 500] as $n)<option value="{{ $n }}" @selected($perPage == $n)>{{ $n }}</option>@endforeach
+            <label class="block text-sm text-gray-600 mb-1">Tahun</label>
+            <select name="tahun" class="{{ $inp }} w-full">
+                <option value="">Semua tahun</option>
+                @foreach($tahunList as $t) <option value="{{ $t }}" @selected((string) request('tahun') === (string) $t)>{{ $t }}</option> @endforeach
             </select>
         </div>
-        <button class="bg-blue-500 text-white px-4 py-2 rounded">Filter</button>
-        <a href="{{ route('items.index') }}" class="bg-gray-500 text-white px-4 py-2 rounded">Reset</a>
-    </form>
+        <div>
+            <label class="block text-sm text-gray-600 mb-1">Bulan rilis</label>
+            <select name="bulan" class="{{ $inp }} w-full">
+                <option value="">Semua bulan</option>
+                @foreach($bulanNama as $n => $nm) <option value="{{ $n }}" @selected((string) request('bulan') === (string) $n)>{{ $nm }}</option> @endforeach
+            </select>
+        </div>
+        <div>
+            <label class="block text-sm text-gray-600 mb-1">Status</label>
+            <select name="status" class="{{ $inp }} w-full">
+                <option value="">Semua status</option>
+                @foreach($statusPilihan as $k => $lb) <option value="{{ $k }}" @selected(request('status') === $k)>{{ $lb }}</option> @endforeach
+            </select>
+        </div>
+    </div>
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+        <button class="bg-[#162749] text-white px-5 py-2.5 rounded-xl text-sm">Terapkan filter</button>
+        <a href="{{ route('items.index') }}" class="text-sm text-gray-500">Reset</a>
+        <span class="flex-1"></span>
+        <a href="{{ route('items.export') }}" class="text-sm border border-green-600 text-green-700 px-4 py-2 rounded-xl hover:bg-green-50">Export</a>
+        <form action="{{ route('items.import') }}" method="POST" enctype="multipart/form-data" class="flex gap-2 items-center">
+            @csrf
+            <input type="file" name="file" required class="border p-1 rounded text-sm">
+            <button class="bg-blue-500 text-white px-3 py-1.5 rounded-xl text-sm" onclick="return confirm('Import item? Label yang sudah ada diperbarui, label baru dibuat. Kolom harga diabaikan.')">Import</button>
+        </form>
+    </div>
+</form>
 
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-            <thead class="bg-gray-50 text-left">
-                <tr>
-                    <th class="p-2">No</th><th class="p-2">Jenis</th><th class="p-2">Kategori</th><th class="p-2">Sub Kategori</th>
-                    <th class="p-2">Label</th><th class="p-2">SKU</th><th class="p-2">Nama Produk</th><th class="p-2">Satuan</th>
-                    <th class="p-2 text-right">Berat Satuan</th><th class="p-2 text-right">Berat Paket</th><th class="p-2 text-right">Isi</th><th class="p-2">Satuan Jual</th><th class="p-2 text-right">Isi Jual</th>
-                    <th class="p-2">Tgl Rilis</th><th class="p-2">Harga</th><th class="p-2">Aksi</th>
-                </tr>
-            </thead>
-            <tbody>
-            @forelse($items as $i => $it)
-                <tr class="border-b hover:bg-gray-50">
-                    <td class="p-2">{{ $items->firstItem() + $i }}</td>
-                    <td class="p-2">{{ $it->jenis }}</td>
-                    <td class="p-2">{{ $it->kategori }}</td>
-                    <td class="p-2">{{ $it->sub_kategori }}</td>
-                    <td class="p-2 font-medium">{{ $it->label }}</td>
-                    <td class="p-2">{{ $it->sku }}</td>
-                    <td class="p-2">{{ $it->name }}</td>
-                    <td class="p-2">{{ $it->satuan }}</td>
-                    <td class="p-2 text-right">{{ $it->berat_satuan !== null ? rtrim(rtrim(number_format($it->berat_satuan, 3, ',', '.'), '0'), ',') : '' }}</td>
-                    <td class="p-2 text-right">{{ $it->berat_paket !== null ? rtrim(rtrim(number_format($it->berat_paket, 3, ',', '.'), '0'), ',') : '' }}</td>
-                    <td class="p-2 text-right">{{ $it->isi }}</td>
-                    <td class="p-2">{{ $it->satuan_jual }}</td>
-                    <td class="p-2 text-right">{{ $it->isi_jual }}</td>
-                    <td class="p-2">{{ $it->tanggal_rilis ? \Carbon\Carbon::parse($it->tanggal_rilis)->format('d/m/Y') : '-' }}</td>
-                    <td class="p-2 whitespace-nowrap">
-                        @if(! $it->produk || (float) $it->produk->harga_beli <= 0)
-                            <a href="{{ route('penyesuaian-harga.index') }}" class="text-xs bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded" title="Isi lewat Penyesuaian Harga Beli">Belum ada harga</a>
-                        @else
-                            <span class="text-xs text-green-700">Ada</span>
-                        @endif
+<div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
+    <table class="min-w-full text-sm">
+        <thead class="bg-gray-50 text-gray-600 text-xs">
+            <tr>
+                <th class="px-4 py-3 text-left">No</th>
+                <th class="px-4 py-3 text-left">Wadah Item</th>
+                <th class="px-4 py-3 text-left">Tanggal Rilis</th>
+                <th class="px-4 py-3 text-right">Jumlah Item</th>
+                <th class="px-4 py-3 text-left">Status</th>
+                <th class="px-4 py-3 text-left">Bukti</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            @forelse($wadah as $w)
+                @php $tgl = \Carbon\Carbon::parse($w->tgl); $bukti = $buktiWadah[$w->tgl] ?? null; @endphp
+                <tr class="hover:bg-gray-50">
+                    <td class="px-4 py-3 text-gray-500">{{ $wadah->firstItem() + $loop->index }}</td>
+                    <td class="px-4 py-3">
+                        <a href="{{ route('items.rilis', $w->tgl) }}" class="font-semibold text-[#162749] hover:text-[#E85D2A]">ITEM RILIS {{ strtoupper($tgl->translatedFormat('j F Y')) }}</a>
+                        <div class="text-[11px] text-gray-400">Wadah tahun {{ $tgl->format('Y') }}</div>
                     </td>
-                    <td class="p-2 whitespace-nowrap">
-                        <a href="{{ route('items.edit', $it) }}" class="text-blue-600 hover:underline">Edit</a>
-                        <form action="{{ route('items.destroy', $it) }}" method="POST" class="inline" onsubmit="return confirm('Hapus item {{ $it->label }}? Produknya hilang dari Master Produk (Rekap); riwayat harga dan order tetap tersimpan.')">
-                            @csrf @method('DELETE')
-                            <button class="text-red-600 hover:underline ml-2">Hapus</button>
-                        </form>
+                    <td class="px-4 py-3 font-semibold"><a href="{{ route('items.rilis', $w->tgl) }}" class="hover:text-[#E85D2A]">{{ $tgl->translatedFormat('j F Y') }}</a></td>
+                    <td class="px-4 py-3 text-right font-semibold">{{ $w->total }}</td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                        @if((int) $w->menunggu > 0)<span class="inline-block px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">{{ $w->menunggu }} menunggu persetujuan</span>@endif
+                        @if((int) $w->ditolak > 0)<span class="inline-block px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800">{{ $w->ditolak }} ditolak</span>@endif
+                        @if((int) $w->menunggu === 0 && (int) $w->ditolak === 0)<span class="inline-block px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-800">Disetujui semua</span>@endif
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                        @if($bukti)
+                            <a href="{{ route('items.wadah.bukti', $w->tgl) }}" target="_blank" class="text-blue-600 underline text-xs">Lihat bukti</a>
+                        @elseif((int) $w->menunggu + (int) $w->ditolak > 0)
+                            <span class="text-xs text-red-600 font-medium">Belum ada bukti</span>
+                        @else
+                            <span class="text-gray-400">-</span>
+                        @endif
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="16" class="p-6 text-center text-gray-400">Belum ada item.</td></tr>
+                <tr><td colspan="6" class="px-4 py-8 text-center text-gray-400">Belum ada item. Klik "Tambah Item" di kanan atas.</td></tr>
             @endforelse
-            </tbody>
-        </table>
-    </div>
-
-    <div class="mt-4 flex justify-between items-center">
-        <span class="text-sm text-gray-600">Menampilkan {{ $items->firstItem() ?? 0 }} - {{ $items->lastItem() ?? 0 }} dari {{ number_format($items->total(), 0, ',', '.') }} data</span>
-        {{ $items->links() }}
-    </div>
+        </tbody>
+    </table>
 </div>
+
+<div class="mt-3 text-sm text-gray-500">
+    Menampilkan {{ $wadah->firstItem() ?? 0 }} sampai {{ $wadah->lastItem() ?? 0 }} dari {{ $wadah->total() }} wadah
+</div>
+<div class="mt-2">{{ $wadah->links() }}</div>
 @endsection

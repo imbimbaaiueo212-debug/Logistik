@@ -104,22 +104,15 @@ public function jakartaPasif(Request $request)
     return view('distribusi::distribution-order.jakarta-pasif', compact('distributionOrders'));
 }
 
-    /**
-     * Distribution Order InterVio (DLC)
-     */
+    /** InterVio (DLC) dan EBT sekarang memakai halaman Ekspedisi per sumber (DistributionRumahController). */
     public function intervio(Request $request)
     {
-        $distributionOrders = collect();
-        return view('distribusi::distribution-order.intervio', compact('distributionOrders'));
+        return redirect()->route('distribution-order.rumah', 'dlc');
     }
 
-    /**
-     * Distribution Order English biMBA Talk (EBT)
-     */
     public function ebt(Request $request)
     {
-        $distributionOrders = collect();
-        return view('distribusi::distribution-order.ebt', compact('distributionOrders'));
+        return redirect()->route('distribution-order.rumah', 'ebt');
     }
 
     /**

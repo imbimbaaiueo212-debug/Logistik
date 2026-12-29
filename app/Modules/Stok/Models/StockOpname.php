@@ -164,8 +164,8 @@ class StockOpname extends Model
     {
         return DB::transaction(function () {
 
-            if (!$this->isDraft()) {
-                throw new \Exception('Hanya draft yang bisa dibatalkan');
+            if (!$this->isDraft() && !$this->isSubmitted()) {
+                throw new \Exception('Hanya draft atau submitted yang bisa dibatalkan');
             }
 
             $warehouse = $this->warehouse()->lockForUpdate()->first();

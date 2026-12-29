@@ -446,6 +446,7 @@
             <span class="text-sm text-[#28304A] font-medium whitespace-nowrap hidden lg:inline">
                 Halo, {{ Auth::user()->name ?? 'Admin' }}
             </span>
+            <a href="{{ route('2fa.index') }}" class="text-sm text-[#28304A] font-medium hover:text-[#D14E1F] whitespace-nowrap">Keamanan 2FA</a>
             <a href="{{ route('logout') }}"
                onclick="event.preventDefault(); document.getElementById('logout-form').submit();"
                class="btn-logout">LOGOUT</a>

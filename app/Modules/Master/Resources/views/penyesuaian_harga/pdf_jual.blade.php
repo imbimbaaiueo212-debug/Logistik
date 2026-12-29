@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<title>Penyesuaian Harga Jual</title>
+<title>Quotation Harga Jual</title>
 <style>
     @page { margin: 20px 28px 32px 28px; }
     body { font-family: DejaVu Sans, sans-serif; font-size: 9pt; color: #111; }
@@ -19,31 +19,54 @@
     tr.spacer th { padding: 0; border: 0; height: 0; line-height: 0; font-size: 0; background: transparent; }
     th.l, td.l { text-align: left; }
     td.c { text-align: center; }
-    td { padding: 3px 3px; text-align: right; font-size: 10pt; white-space: nowrap; }
+    td { padding: 3px 3px; text-align: right; font-size: 8.5pt; white-space: nowrap; }
     td.l { white-space: normal; }
     tr.grup td { background: #f1f1f1; font-weight: bold; text-align: left; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
     .merah { color: #c00000; font-weight: bold; }
     th.g { border-left: 1px solid #ffffff; }
     td.g { border-left: 1px solid #888888; }
     td { border: 1px solid #c8c8c8; }
     th { border: 1px solid #44557a; }
     td.nomor { text-align: center; }
-    .kecil { color: #888; font-size: 7pt; }
+    .kecil { color: #777; font-size: 6.5pt; font-weight: normal; line-height: 1.1; white-space: nowrap; }
+    table.status { margin-bottom: 8px; table-layout: fixed; }
+    table.status th { text-align: center; font-size: 9pt; border: 1px solid #44557a; }
+    table.status td { width: 50%; border: 1px solid #c8c8c8; text-align: center; padding: 6px 4px; font-size: 9pt; }
+    table.status .jumlah { font-size: 12pt; font-weight: bold; margin-top: 2px; }
 </style>
 </head>
 <body>
 @php
     $rp = fn ($v) => $v === null ? '-' : 'Rp ' . number_format((float) $v, 0, ',', '.');
     $tglBerlaku = ($batch->berlaku_mulai ?? $batch->created_at)->translatedFormat('j F Y');
+    // hanya tahun harga di bawah setiap nominal (tanpa tanggal Rilis / Berlaku)
+    $ket = fn (?array $k) => new \Illuminate\Support\HtmlString($k
+        ? '<div class="kecil">Harga ' . e($k['tahun']) . '</div>'
+        : '');
+    // Konfirmasi ACC Jual: true = disesuaikan, false = tidak disesuaikan, null = belum diputuskan
+    $cekSesuai = function ($r) use ($batch, $produk, $sudah26) {
+        if ($r->diterapkan_pada || (($sudah26[$r->id] ?? false) && $batch->status === 'dipublikasi' && ! $r->ditolak_jual_pada)) {
+            return true;
+        }
+        if ($r->ditolak_jual_pada) {
+            return false;
+        }
+
+        return $batch->status === 'ditolak' || ($batch->status === 'dipublikasi' && isset($produk[$r->id])) ? false : null;
+    };
+    // judul dokumen tanpa tambahan "- Dokumen awal ... | Berlaku mulai ..."
+    $judulPendek = $batch ? trim(preg_split('/\s*\|\s*|\s+[-–—]\s*Dokumen\b/iu', $batch->namaTampil())[0]) : '';
 @endphp
 <div class="merek">biMBA-AIUEO Logistik</div>
-<h1>Penyesuaian Harga Jual &mdash; {{ $batch->namaTampil() }}</h1>
+<h1>Quotation Harga Jual &mdash; {{ $judulPendek }}</h1>
 <div class="sub">
-    No RA {{ $batch->no_ra ?: '#' . $batch->id }} &middot; Supplier {{ $batch->supplier->nama_supplier ?? '-' }} &middot; Berlaku mulai {{ $tglBerlaku }} &middot; {{ $batch->labelStatus() }}
+    No RA {{ $batch->no_ra ?: '#' . $batch->id }} &middot; Supplier {{ $batch->supplier->nama_supplier ?? '-' }} &middot; Berlaku mulai {{ $tglBerlaku }}
     @if($batch->nomor_surat) &middot; Surat {{ $batch->nomor_surat }} @endif
     @if($batch->tanggal_surat) ({{ $batch->tanggal_surat->format('d/m/Y') }}) @endif
     @if(request('kelompok') === 'modul') &middot; <b>Filter: Modul</b> @elseif(request('kelompok') === 'lainnya') &middot; <b>Filter: Selain Modul</b> @endif
-    @if(request('selisih') === 'naik') &middot; <b>Filter: Lebih tinggi dari 2024</b> @elseif(request('selisih') === 'turun') &middot; <b>Filter: Lebih rendah dari 2024</b> @endif
+    @if(request('selisih') === 'naik') &middot; <b>Filter: Lebih tinggi dari harga saat ini</b> @elseif(request('selisih') === 'turun') &middot; <b>Filter: Lebih rendah dari harga saat ini</b> @endif
     &middot; harga jual per satuan
 </div>
 @php
@@ -53,8 +76,8 @@
 @endphp
 <div class="catatan">
     <b>Keterangan:</b><br>
-    Selisih = Harga Jual Bulat (2026) &minus; Harga Jual 2024.<br>
-    Kenaikan % = Selisih &divide; Harga Jual 2024 &times; 100 (Contoh: Rp 4.000 &minus; Rp 3.220 = +780; 780 &divide; 3.220 = +24,22%).<br>
+    Selisih = Harga Jual Bulat Penyesuaian &minus; Harga Jual Saat Ini.<br>
+    Penyesuaian (%) = Selisih &divide; Harga Jual Saat Ini &times; 100 (Contoh: Rp 4.000 &minus; Rp 3.220 = +Rp 780; Rp 780 &divide; Rp 3.220 = +24,22%).<br>
     
     @if($pb === 0)
         Pembulatan: tidak digunakan, sehingga Harga Jual Bulat sama dengan Harga Jual Normal.<br>
@@ -66,14 +89,22 @@
         Harga tambahan: + Rp {{ $fmtR($batch->hargaTambahan()) }} per satuan, ditambahkan setelah harga dibulatkan (mis. 4.000 + 500 = 4.500).<br>
     @endif
     Harga Jual Normal = sebelum dibulatkan; Harga Jual Bulat = sesudah dibulatkan.<br>
+    <b>Keterangan Status ACC:</b><br>
+    Konfirmasi <span style="color:#1a7f37">&#10003;</span> = sudah dikonfirmasi.<br>
+    Penyesuaian <span style="color:#1a7f37">&#10003;</span> = disetujui, harga disesuaikan (memakai Harga Jual Penyesuaian).<br>
+    Penyesuaian <span style="color:#c00000">&#10007;</span> = ditolak, harga tidak disesuaikan (memakai Harga Jual Saat Ini).<br>
+    Penyesuaian - = belum diputuskan.<br>
+@if(false) {{-- disembunyikan dulu --}}
     <span style="color:#1a7f37">&#9650; hijau = naik</span>, <span style="color:#d32f2f">&#9660; merah = turun</span>.
+@endif
 </div>
+@if(false) {{-- tabel ringkasan naik/turun disembunyikan dulu --}}
 @php $rs = $ringkasSelisih; $fmtRp = fn ($x) => 'Rp ' . number_format(abs($x), 0, ',', '.'); @endphp
 <table class="ringkas">
     <tr>
-        <td><div class="judul">Lebih tinggi dari harga jual 2024</div><div class="nilai" style="color:#1a7f37">&#9650; {{ $rs['naik'] }} produk</div></td>
-        <td><div class="judul">Lebih rendah dari harga jual 2024</div><div class="nilai" style="color:#d32f2f">&#9660; {{ $rs['turun'] }} produk</div></td>
-        <td><div class="judul">Sama dengan harga jual 2024</div><div class="nilai" style="color:#555">{{ $rs['sama'] }} produk</div></td>
+        <td><div class="judul">Lebih tinggi dari harga jual saat ini</div><div class="nilai" style="color:#1a7f37">&#9650; {{ $rs['naik'] }} produk</div></td>
+        <td><div class="judul">Lebih rendah dari harga jual saat ini</div><div class="nilai" style="color:#d32f2f">&#9660; {{ $rs['turun'] }} produk</div></td>
+        <td><div class="judul">Sama dengan harga jual saat ini</div><div class="nilai" style="color:#555">{{ $rs['sama'] }} produk</div></td>
         <td><div class="judul">Total produk</div><div class="nilai" style="color:#162749">{{ $rs['naik'] + $rs['turun'] + $rs['sama'] }} produk</div></td>
     </tr>
     <tr>
@@ -83,18 +114,31 @@
         <td><div class="judul">Pembulatan harga jual</div><div class="nilai" style="color:#162749">{{ $pb === 0 ? 'Tanpa pembulatan' : 'Rp ' . $fmtR($pb) }}</div></td>
     </tr>
 </table>
+@endif
+@php
+    // jumlah produk yang sudah diputuskan, dari baris yang tampil di PDF ini
+    $hasilCek = collect($rows)->map($cekSesuai);
+    $jmlSesuai = $hasilCek->filter(fn ($v) => $v === true)->count();
+    $jmlTidak  = $hasilCek->filter(fn ($v) => $v === false)->count();
+@endphp
+<table class="status">
+    <tr><th colspan="2">Status ACC &amp; Keterangan ACC</th></tr>
+    <tr>
+        <td>Terkonfirmasi &amp; disesuaikan <span style="color:#1a7f37">&#10003;</span><div class="jumlah" style="color:#1a7f37">{{ $jmlSesuai }} produk</div></td>
+        <td>Terkonfirmasi &amp; tidak disesuaikan <span style="color:#c00000">&#10007;</span><div class="jumlah" style="color:#c00000">{{ $jmlTidak }} produk</div></td>
+    </tr>
+</table>
 @php
     $rows = $rows->sortBy(fn ($x) => ($jual[$x->id]['modul'] ?? false) ? 0 : 1)->values();
     $kelompokRows = $rows->groupBy(fn ($x) => ($jual[$x->id]['modul'] ?? false) ? 'Modul' : 'Selain Modul');
-    $kelompokKe = 0;
 @endphp
+{{-- Satu tabel untuk semua kelompok (sama seperti PDF Beli): kelompok berikutnya langsung menyambung, tanpa halaman baru --}}
+<table>
+@include('master::penyesuaian_harga.pdf_jual_head')
+<tbody>
 @forelse($kelompokRows as $labelGrup => $barisGrup)
-    @php $kelompokKe++; $nomor = 0; @endphp
-    {{-- Tiap kelompok mulai di halaman baru supaya judul kelompok tidak terpisah dari barisnya --}}
-    <table @if($kelompokKe > 1) style="page-break-before: always" @endif>
-    @include('master::penyesuaian_harga.pdf_jual_head')
-    <tbody>
-        <tr class="grup"><td colspan="11">{{ $labelGrup }} <span style="font-weight:normal; color:#555">| (harga jual = harga beli &times; {{ number_format($labelGrup === 'Modul' ? $batch->pengaliModul() : $batch->pengaliLain(), 2, ',', '.') }}@if($batch->hargaTambahan() > 0) + Rp {{ number_format($batch->hargaTambahan(), 0, ',', '.') }}@endif)</span></td></tr>
+    @php $nomor = 0; @endphp
+        <tr class="grup"><td colspan="13">{{ $labelGrup }} <span style="font-weight:normal; color:#555">| (harga jual = harga beli &times; {{ number_format($labelGrup === 'Modul' ? $batch->pengaliModul() : $batch->pengaliLain(), 2, ',', '.') }}@if($batch->hargaTambahan() > 0) + Rp {{ number_format($batch->hargaTambahan(), 0, ',', '.') }}@endif)</span></td></tr>
     @foreach($barisGrup as $r)
         @php $nomor++; @endphp
         @php
@@ -110,37 +154,39 @@
         @endphp
         <tr>
             <td class="nomor">{{ $nomor }}</td>
-            <td class="l">{{ $r->nama }}</td>
-            <td class="g">{{ $rp($j['beli_lama']) }}</td>
-            <td>{{ $rp($lama) }}</td>
-            <td class="g"><b>{{ $rp($r->harga_2026) }}</b></td>
-            <td>{{ $j['asli_satuan'] === null ? '-' : 'Rp ' . rtrim(rtrim(number_format($j['asli_satuan'], 2, ',', '.'), '0'), ',') }}</td>
-            <td><b>{{ $rp($baru) }}</b></td>
-            <td class="g" style="color:{{ $warnaSel }}; font-weight:bold">{{ $selisih === null ? '-' : $panahSel . ($selisih > 0 ? '+' : '') . number_format($selisih, 0, ',', '.') }}</td>
+            <td class="l">{{ $r->nama }}@if($p)<div class="kecil" style="white-space:normal">{{ $p->name }} ({{ $p->label }})</div>@endif</td>
+            <td class="l" style="font-size:7.5pt; word-wrap:break-word">{{ $p ? ($p->sku ?: ($p->label ?: '-')) : '-' }}</td>
+            <td class="g">{{ $rp($j['beli_lama']) }}@if($j['beli_lama'] !== null){{ $ket($ketHarga[$r->id]['beli_lama'] ?? null) }}@endif</td>
+            <td>{{ $rp($lama) }}@if($lama !== null){{ $ket($ketHarga[$r->id]['jual_lama'] ?? null) }}@endif</td>
+            <td class="g"><b>{{ $rp($r->harga_2026) }}</b>{{ $ket($ketHarga[$r->id]['beli_baru'] ?? null) }}</td>
+            <td>@if($j['asli_satuan'] === null || ($j['manual'] ?? false)) - @else Rp {{ rtrim(rtrim(number_format($j['asli_satuan'], 2, ',', '.'), '0'), ',') }}{{ $ket($ketHarga[$r->id]['jual_baru'] ?? null) }}@endif</td>
+            <td><b>{{ $rp($baru) }}</b>@if($baru !== null){{ $ket($ketHarga[$r->id]['jual_baru'] ?? null) }}@endif</td>
+            <td class="g" style="color:{{ $warnaSel }}; font-weight:bold; font-size:8pt">{{ $selisih === null ? '-' : $panahSel . ($selisih > 0 ? '+' : ($selisih < 0 ? '−' : '')) . 'Rp ' . number_format(abs($selisih), 0, ',', '.') }}</td>
             <td style="color:{{ $warnaPct }}">{{ $persen === null ? '-' : $panahPct . ($persen > 0 ? '+' : '') . number_format($persen, 2, ',', '.') . '%' }}</td>
-            <td class="l" style="color:{{ $warnaSel }}; font-size:8pt; padding-left:6px">
-                @if($selisih === null) -
-                @elseif($selisih > 0) Harga jual 2026 lebih tinggi dari 2024
-                @elseif($selisih < 0) Harga jual 2026 lebih rendah dari 2024
-                @else Harga jual 2026 sama dengan 2024
+            @php $sesuai = $cekSesuai($r); @endphp
+            <td class="c g" style="font-size: 11pt;"><span style="color:#1a7f37">&#10003;</span></td>
+            <td class="c" style="font-size: 11pt;">
+                @if($sesuai === true) <span style="color:#1a7f37">&#10003;</span>
+                @elseif($sesuai === false) <span style="color:#c00000">&#10007;</span>
+                @else -
                 @endif
             </td>
-            <td class="c" style="font-size: 11pt;">
-                @if(! $p) -
-                @elseif($r->diterapkan_pada || ($sudah26[$r->id] ?? false)) <span style="color:#1a7f37">&#10003;</span>
+            <td class="l g" style="font-size:7.5pt; padding-left:5px">
+                @if($sesuai === true) Harga Jual Penyesuaian
+                    @if($baru !== null)<br><b>{{ $rp($baru) }}</b>{{ $ket($ketHarga[$r->id]['jual_baru'] ?? null) }}@endif
+                @elseif($sesuai === false) Harga Jual Saat Ini
+                    @if($lama !== null)<br><b>{{ $rp($lama) }}</b>{{ $ket($ketHarga[$r->id]['jual_lama'] ?? null) }}@endif
+                @elseif(! $p) Produk belum ketemu
                 @else -
                 @endif
             </td>
         </tr>
     @endforeach
-    </tbody>
-    </table>
 @empty
-    <table>
-    @include('master::penyesuaian_harga.pdf_jual_head')
-    <tbody><tr><td colspan="11" class="l">Tidak ada data.</td></tr></tbody>
-    </table>
+    <tr><td colspan="13" class="l">Tidak ada data.</td></tr>
 @endforelse
+</tbody>
+</table>
 
 <script type="text/php">
     if (isset($pdf)) {

@@ -85,7 +85,7 @@ class RekapUnitAktifController extends Controller
     /** Hasil dihitung ulang paling cepat tiap 10 menit (tombol "Segarkan data" memaksa hitung ulang). */
     public function dataRekap(bool $segarkan = false): array
     {
-        $kunci = 'rekap_unit_aktif_souvenir_v33';
+        $kunci = 'rekap_unit_aktif_souvenir_v40';
         $cache = \Illuminate\Support\Facades\Cache::store();
         try {
             if ($segarkan) {
@@ -219,7 +219,9 @@ class RekapUnitAktifController extends Controller
                 }
             }
             foreach (['roles', 'nickname', 'description', 'display_name'] as $kol) {
-                if (preg_match('/blo(c)?k/i', (string) $us->$kol)) {
+                // roles: kata "blok" apa pun dihitung; nickname/description/display_name sering berisi alamat ("Blok RED", "Kp. Blokang"), jadi hanya penanda akun yang dihitung
+                $pola = $kol === 'roles' ? '/blo(c)?k/i' : '/ua[_\s\-]?blo(c)?k|\bdiblo(c)?k|akun\s*blo(c)?k|\bblo(c)?k\s*akun/i';
+                if (preg_match($pola, (string) $us->$kol)) {
                     $baris[$idx]['alasan'][] = 'Akun Shop ' . $kol . ': ' . mb_substr(trim((string) $us->$kol), 0, 60);
                 }
             }
@@ -327,7 +329,7 @@ class RekapUnitAktifController extends Controller
         foreach ($baris as $b) {
             // tiga cara menghitung "pesanan terakhir"
             $varian = [];
-            foreach (['stok' => fn ($o) => ! $o['pasif'] && $o['bayar'] && $o['boleh'] && trim((string) $o['vendor']) !== '' && ! self::vendorJakarta((string) $o['vendor']), 'apa' => fn ($o) => true, 'semua' => fn ($o) => ! $o['pasif'], 'bayar' => fn ($o) => ! $o['pasif'] && $o['bayar'] && $o['boleh'], 'jkt' => fn ($o) => ! $o['pasif'] && $o['bayar'] && $o['jkt']] as $mode => $syarat) {
+            foreach (['stok' => fn ($o) => ! $o['pasif'] && $o['bayar'] && $o['boleh'] && self::vendorValid((string) $o['vendor']) && ! self::vendorJakarta((string) $o['vendor']), 'apa' => fn ($o) => true, 'semua' => fn ($o) => ! $o['pasif'], 'bayar' => fn ($o) => ! $o['pasif'] && $o['bayar'] && $o['boleh'], 'jkt' => fn ($o) => ! $o['pasif'] && $o['bayar'] && $o['jkt']] as $mode => $syarat) {
                 $terakhirM = null;
                 $jml = 0;
                 $vm = [];
@@ -437,6 +439,199 @@ class RekapUnitAktifController extends Controller
 
     /** No Cab yang selalu dikeluarkan (bertanda "ua block" di Excel, tetapi role akun Shop-nya tampak normal). */
     /** Unit yang akun Shop-nya baru diblok (uablok, mis. 11/12/2026) setelah Excel Fix dibuat, tetapi tetap harus masuk daftar souvenir. */
+    /**
+     * Penempatan yang ditetapkan manual mengikuti Excel souvenir KLD27 (No Cab tanpa nol di depan => tujuan).
+     * Tujuan: 'A' = Stokis Jakarta, 'P7' = Tidak Ada Order, atau kode stokis resmi (mis. 'KWG1').
+     */
+    public const PAKSA_STOKIS = [
+        '2433' => 'P7',    // Taman Sari Residence (sheet Report Excel: Tidak ada Order)
+        '675'  => 'P7',    // Renon (sheet Report Excel: Tidak ada Order)
+        '4387' => 'A',     // Haji Nawi (sheet Report Excel: Stokis Jakarta)
+        '5243' => 'A',     // Griya Restu Cikarang 2 (sebelumnya ikut PUA 2)
+        '2437' => 'A',     // Cibanteng (sebelumnya Bandung 1)
+        '819'  => 'A',     // Cililitan Besar (sebelumnya Bandung 1)
+        '2829' => 'P7',    // Rancamanyar (sebelumnya Bandung 1)
+        '4196' => 'KWG1',  // Karangjaya 06 (sebelumnya Karawang 2)
+        '118' => 'A', // Barata Jaya (app: SBY -> Excel: Stokis Jakarta)
+        '178' => 'A', // Reformasi (app: DPK -> Excel: Stokis Jakarta)
+        '265' => 'A', // Ragajaya (Atsiri Permai) (app: DPK -> Excel: Stokis Jakarta)
+        '268' => 'A', // Agave (app: P7 -> Excel: Stokis Jakarta)
+        '294' => 'A', // Ciomas Kreteg (app: SRG1 -> Excel: Stokis Jakarta)
+        '308' => 'A', // 30 Ilir (app: P7 -> Excel: Stokis Jakarta)
+        '343' => 'A', // Kebantenan (app: PWK -> Excel: Stokis Jakarta)
+        '449' => 'A', // Rawa Domba (app: BKS -> Excel: Stokis Jakarta)
+        '489' => 'A', // Tegal Denpasar (app: SBY -> Excel: Stokis Jakarta)
+        '513' => 'A', // Griya Kota Bekasi 2 (app: PWK -> Excel: Stokis Jakarta)
+        '522' => 'A', // Pondok Afi 2 (app: PWK -> Excel: Stokis Jakarta)
+        '527' => 'A', // Gas Alam Raya (app: DPK -> Excel: Stokis Jakarta)
+        '553' => 'A', // Harapan Mulya Bekasi (app: PWK -> Excel: Stokis Jakarta)
+        '560' => 'A', // Pejaten Barat (app: DPK -> Excel: Stokis Jakarta)
+        '758' => 'A', // Batu Alam Jaya (app: YYK1 -> Excel: Stokis Jakarta)
+        '760' => 'A', // Japos Raya (app: TNG1 -> Excel: Stokis Jakarta)
+        '967' => 'A', // Jatimakmur Raya (app: DPK -> Excel: Stokis Jakarta)
+        '988' => 'A', // Sukamelang (Perum Subang) (app: P7 -> Excel: Stokis Jakarta)
+        '1218' => 'A', // Jambusari (app: P7 -> Excel: Stokis Jakarta)
+        '1248' => 'A', // Jatiwangi (app: P7 -> Excel: Stokis Jakarta)
+        '1399' => 'A', // Griya Sasmita (app: BGR -> Excel: Stokis Jakarta)
+        '1553' => 'A', // Karanganyar 30 (app: P7 -> Excel: Stokis Jakarta)
+        '1836' => 'A', // Ciluar (app: SRG1 -> Excel: Stokis Jakarta)
+        '1849' => 'A', // Cibogo 07 (app: BGR3 -> Excel: Stokis Jakarta)
+        '1853' => 'A', // Kalianyar (app: P7 -> Excel: Stokis Jakarta)
+        '2123' => 'A', // Grand Permata Residence (app: PWK -> Excel: Stokis Jakarta)
+        '2145' => 'A', // Mersi (app: YYK1 -> Excel: Stokis Jakarta)
+        '2154' => 'A', // Cineumbeuy (app: P7 -> Excel: Stokis Jakarta)
+        '2281' => 'A', // Surau Gadang 03 (app: DPK -> Excel: Stokis Jakarta)
+        '2300' => 'A', // Muara Ciujung Barat (app: P7 -> Excel: Stokis Jakarta)
+        '2306' => 'A', // Gunung Sarik (app: DPK -> Excel: Stokis Jakarta)
+        '2361' => 'A', // Pasir Nangka (app: TNG3 -> Excel: Stokis Jakarta)
+        '2409' => 'A', // Perwira (app: P7 -> Excel: Stokis Jakarta)
+        '2522' => 'A', // Jaya Sampurna (app: P7 -> Excel: Stokis Jakarta)
+        '2645' => 'A', // Suka Bakti (app: TNG3 -> Excel: Stokis Jakarta)
+        '2839' => 'A', // Ciwaduk 09 (Temu Putih) (app: SRG1 -> Excel: Stokis Jakarta)
+        '2858' => 'A', // Alam Tirta Lestari (app: SRG1 -> Excel: Stokis Jakarta)
+        '2873' => 'A', // Kampung Menan (app: BGR2 -> Excel: Stokis Jakarta)
+        '2874' => 'A', // Chrysant Boulevard (app: BGR2 -> Excel: Stokis Jakarta)
+        '2906' => 'A', // Palasari (app: P7 -> Excel: Stokis Jakarta)
+        '3074' => 'A', // Komarudin (app: CIL1 -> Excel: Stokis Jakarta)
+        '3335' => 'A', // Tanjungsiang (app: P7 -> Excel: Stokis Jakarta)
+        '3499' => 'A', // Turi Sriamur (app: PWK -> Excel: Stokis Jakarta)
+        '3535' => 'A', // Jatinegara Indah (app: CIL1 -> Excel: Stokis Jakarta)
+        '3664' => 'A', // Griya Cariu Indah (app: BGR2 -> Excel: Stokis Jakarta)
+        '3784' => 'A', // Padurenan (app: DPK -> Excel: Stokis Jakarta)
+        '3869' => 'A', // Kadugede (app: P7 -> Excel: Stokis Jakarta)
+        '3889' => 'A', // Bungo Pasang (app: DPK -> Excel: Stokis Jakarta)
+        '3891' => 'A', // Garawangi (app: P7 -> Excel: Stokis Jakarta)
+        '3902' => 'A', // Purwawinangun (app: P7 -> Excel: Stokis Jakarta)
+        '3924' => 'A', // Cimanglid (Subang) (app: P7 -> Excel: Stokis Jakarta)
+        '3936' => 'A', // Bendungan (app: P7 -> Excel: Stokis Jakarta)
+        '3975' => 'A', // Tukmudal 05 (app: P7 -> Excel: Stokis Jakarta)
+        '4162' => 'A', // Puri Permai (app: TNG3 -> Excel: Stokis Jakarta)
+        '4241' => 'A', // Cidokom (app: BGR3 -> Excel: Stokis Jakarta)
+        '4331' => 'A', // Kemalaraja 05 (app: TNG3 -> Excel: Stokis Jakarta)
+        '4375' => 'A', // Cukanggalih (app: TNG3 -> Excel: Stokis Jakarta)
+        '4448' => 'A', // Gunung Pangilun (app: DPK -> Excel: Stokis Jakarta)
+        '4449' => 'A', // Cinere Raya (app: DPK -> Excel: Stokis Jakarta)
+        '4509' => 'A', // Penjaringan (app: TNG3 -> Excel: Stokis Jakarta)
+        '4597' => 'A', // Curug-Sukabakti (app: TNG3 -> Excel: Stokis Jakarta)
+        '4613' => 'A', // Jaya sampurna 2 (app: P7 -> Excel: Stokis Jakarta)
+        '4855' => 'A', // Cituis (app: P7 -> Excel: Stokis Jakarta)
+        '4926' => 'A', // Sasak Mauk Permai (app: TNG3 -> Excel: Stokis Jakarta)
+        '4933' => 'A', // Segaran (app: BKS -> Excel: Stokis Jakarta)
+        '5002' => 'A', // Soba (app: SGN -> Excel: Stokis Jakarta)
+        '5046' => 'A', // Sukamanah (app: P7 -> Excel: Stokis Jakarta)
+        '5135' => 'A', // Cikole Lembang (app: P7 -> Excel: Stokis Jakarta)
+        '5137' => 'A', // Cibogo (Subang) (app: P7 -> Excel: Stokis Jakarta)
+        '5159' => 'A', // Selomerto (app: P7 -> Excel: Stokis Jakarta)
+        '5190' => 'A', // Jatibarang Lor 05 (app: CRB1 -> Excel: Stokis Jakarta)
+        '5227' => 'A', // Mega Regency (app: P7 -> Excel: Stokis Jakarta)
+        '5244' => 'A', // Fatih Tiga Putra (app: P7 -> Excel: Stokis Jakarta)
+        '5253' => 'A', // Coco Garden (app: P7 -> Excel: Stokis Jakarta)
+        '5257' => 'A', // Green Cibarusah Residence (app: P7 -> Excel: Stokis Jakarta)
+        '5260' => 'A', // Nagrak Cianjur 18 (app: P7 -> Excel: Stokis Jakarta)
+        '5296' => 'A', // Soklat (app: P7 -> Excel: Stokis Jakarta)
+        '2331' => 'BGR', // Mekarwangi (app: P7 -> Excel: Stokis Bogor 1)
+        '2439' => 'BGR', // Situ Gede (app: A -> Excel: Stokis Bogor 1)
+        '2546' => 'BGR', // Taman Tirta Cimanggu (app: P7 -> Excel: Stokis Bogor 1)
+        '2664' => 'BGR', // Bogor Kemang Residence (app: A -> Excel: Stokis Bogor 1)
+        '2797' => 'BGR', // Pondok Bahar (app: TNG1 -> Excel: Stokis Bogor 1)
+        '2852' => 'BGR', // Citaringgul (app: P7 -> Excel: Stokis Bogor 1)
+        '3789' => 'BGR', // Johar Raya Cimanggu (app: P7 -> Excel: Stokis Bogor 1)
+        '4041' => 'BGR', // Sharwa Ciampea (app: P7 -> Excel: Stokis Bogor 1)
+        '4152' => 'BGR', // Sukaharja Ciomas (app: P7 -> Excel: Stokis Bogor 1)
+        '5059' => 'BGR', // Cilebut Garden (app: P7 -> Excel: Stokis Bogor 1)
+        '393' => 'BGR2', // Tipar Cakung (app: P7 -> Excel: Stokis Bogor 2)
+        '2188' => 'BGR2', // Tipar Cakung 2 (app: P7 -> Excel: Stokis Bogor 2)
+        '3609' => 'BGR2', // Dj Sukapura (app: P7 -> Excel: Stokis Bogor 2)
+        '3678' => 'BGR2', // Hj. Oyar (app: P7 -> Excel: Stokis Bogor 2)
+        '4675' => 'BGR2', // Tegal Putat (app: P7 -> Excel: Stokis Bogor 2)
+        '4982' => 'BGR2', // Pesona Kahuripan 8 (app: A -> Excel: Stokis Bogor 2)
+        '102' => 'BGR3', // Pondok Kacang (app: TNG1 -> Excel: Stokis Bogor 3)
+        '4352' => 'BGR3', // Puri Harmoni 8 (app: A -> Excel: Stokis Bogor 3)
+        '5020' => 'BGR3', // Perum Taman Sekar Tanjung (app: A -> Excel: Stokis Bogor 3)
+        '5323' => 'BGR3', // Ashoka Jampang (app: P7 -> Excel: Stokis Bogor 3)
+        '192' => 'BKS', // Taman Harapan Baru (app: A -> Excel: Stokis Bekasi 1)
+        '203' => 'BKS', // Mutiara Gading Riviera (app: A -> Excel: Stokis Bekasi 1)
+        '213' => 'BKS', // Bekasi Jaya Indah (app: A -> Excel: Stokis Bekasi 1)
+        '421' => 'BKS', // Villa Gading Harapan 5 (app: A -> Excel: Stokis Bekasi 1)
+        '837' => 'BKS', // Griya Satria Pesona (app: A -> Excel: Stokis Bekasi 1)
+        '1162' => 'BKS', // Taruma Jaya (app: A -> Excel: Stokis Bekasi 1)
+        '1183' => 'BKS', // Kutoarjo 05 (Wirotaman) (app: YYK1 -> Excel: Stokis Bekasi 1)
+        '1374' => 'BKS', // Deperla 45 (app: A -> Excel: Stokis Bekasi 1)
+        '1395' => 'BKS', // Bumi Setia Insani (app: A -> Excel: Stokis Bekasi 1)
+        '1592' => 'BKS', // Cigelam (app: PWK -> Excel: Stokis Bekasi 1)
+        '1602' => 'BKS', // Sangubanyu 01 (app: YYK1 -> Excel: Stokis Bekasi 1)
+        '2796' => 'BKS', // Srimahi (app: A -> Excel: Stokis Bekasi 1)
+        '2996' => 'BKS', // Amara Rachma (app: A -> Excel: Stokis Bekasi 1)
+        '3337' => 'BKS', // Logam Bangun Setia (app: A -> Excel: Stokis Bekasi 1)
+        '3816' => 'BKS', // Tegal Gede (app: A -> Excel: Stokis Bekasi 1)
+        '4323' => 'BKS', // Srimahi 2 (app: A -> Excel: Stokis Bekasi 1)
+        '769' => 'CIL1', // Darmawangsa Residence (app: BKS -> Excel: Stokis Cilincing 1)
+        '809' => 'DPK', // Bukit Sawangan Indah (BSI) (app: BGR3 -> Excel: Stokis Depok 1)
+        '1783' => 'DPK', // Bojong Baru (app: BGR -> Excel: Stokis Depok 1)
+        '1993' => 'DPK', // Kalisuren (app: BGR -> Excel: Stokis Depok 1)
+        '2644' => 'DPK', // Kair Ragunan (app: A -> Excel: Stokis Depok 1)
+        '2696' => 'DPK', // Sawangan Elok (app: BGR -> Excel: Stokis Depok 1)
+        '4974' => 'DPK', // Bukit Pamulang Indah (app: BGR3 -> Excel: Stokis Depok 1)
+        '2215.1' => 'KNG', // Bojong (Kuningan) (app: P7 -> Excel: Stokis Kuningan 1)
+        '2448' => 'KNG', // Kuningan (app: P7 -> Excel: Stokis Kuningan 1)
+        '3033' => 'KNG', // Gereba (app: P7 -> Excel: Stokis Kuningan 1)
+        '3900' => 'KNG', // Ancaran (app: P7 -> Excel: Stokis Kuningan 1)
+        '3923' => 'KNG', // Kalapa Gunung (app: P7 -> Excel: Stokis Kuningan 1)
+        '1287' => 'KWG1', // Permata Cikarang Timur (app: BKS -> Excel: Stokis Karawang 1)
+        '2428' => 'KWG1', // Pasirtalaga (app: A -> Excel: Stokis Karawang 1)
+        '3857' => 'KWG1', // Mekarmaya (app: P7 -> Excel: Stokis Karawang 1)
+        '4094' => 'KWG1', // Jatiragas (app: P7 -> Excel: Stokis Karawang 1)
+        '4955' => 'KWG1', // Blanakan (app: P7 -> Excel: Stokis Karawang 1)
+        '5147' => 'KWG1', // Ciasem Girang (app: P7 -> Excel: Stokis Karawang 1)
+        '5324' => 'KWG1', // Tanjungjaya (app: P7 -> Excel: Stokis Karawang 1)
+        '187' => 'P7', // Kancil (app: A -> Excel: Tidak Ada Order)
+        '438' => 'P7', // Kalisari Raya (app: DPK -> Excel: Tidak Ada Order)
+        '472' => 'P7', // Kalideres (app: A -> Excel: Tidak Ada Order)
+        '500' => 'P7', // Raya Joglo (app: TNG1 -> Excel: Tidak Ada Order)
+        '593' => 'P7', // Pasar Segar Graha Raya (app: TNG1 -> Excel: Tidak Ada Order)
+        '672' => 'P7', // Garden City Residence (app: TNG3 -> Excel: Tidak Ada Order)
+        '691' => 'P7', // Duri Kosambi Raya (app: TNG1 -> Excel: Tidak Ada Order)
+        '774' => 'P7', // Taman Cikarang Indah 1 (app: BKS -> Excel: Tidak Ada Order)
+        '1379' => 'P7', // Fortune Graha Raya (app: A -> Excel: Tidak Ada Order)
+        '1628' => 'P7', // Citayem Grande Hills (app: DPK -> Excel: Tidak Ada Order)
+        '1788.1' => 'P7', // Permata Regency 2 (Gelam Jaya) (app: TNG3 -> Excel: Tidak Ada Order)
+        '1821' => 'P7', // Brimob Kedaung (app: A -> Excel: Tidak Ada Order)
+        '2158' => 'P7', // Tabing Banda Gadang (app: DPK -> Excel: Tidak Ada Order)
+        '2229' => 'P7', // Balungbang Jaya (app: BGR -> Excel: Tidak Ada Order)
+        '2386' => 'P7', // Dwiputera (app: TNG1 -> Excel: Tidak Ada Order)
+        '2593' => 'P7', // Banuaran (app: DPK -> Excel: Tidak Ada Order)
+        '3008' => 'P7', // Gading Serpong (app: A -> Excel: Tidak Ada Order)
+        '3011' => 'P7', // Perigi Sawangan (app: DPK -> Excel: Tidak Ada Order)
+        '3028' => 'P7', // Cipancuh (app: A -> Excel: Tidak Ada Order)
+        '3292' => 'P7', // Teluk Kabung Utara (app: A -> Excel: Tidak Ada Order)
+        '3305' => 'P7', // Salihara (app: TNG1 -> Excel: Tidak Ada Order)
+        '3570' => 'P7', // Ampang (app: DPK -> Excel: Tidak Ada Order)
+        '3742' => 'P7', // Mega Pesona (app: A -> Excel: Tidak Ada Order)
+        '4185' => 'P7', // Sukabares (app: BGR -> Excel: Tidak Ada Order)
+        '4221' => 'P7', // Bagendung (app: BGR -> Excel: Tidak Ada Order)
+        '4353' => 'P7', // Pesona Indah Dramaga (app: A -> Excel: Tidak Ada Order)
+        '4814' => 'P7', // Pasir Kuda (Jabaru 2) (app: BGR -> Excel: Tidak Ada Order)
+        '5188' => 'P7', // PSP Daon Rajeg (app: TNG3 -> Excel: Tidak Ada Order)
+        '4521' => 'PWK', // Nagri Tengah (app: P7 -> Excel: Stokis Purwakarta 1)
+        '4962' => 'PWK', // Nagri Kidul (app: P7 -> Excel: Stokis Purwakarta 1)
+        '4963' => 'PWK', // Kadumekar (app: P7 -> Excel: Stokis Purwakarta 1)
+        '1383' => 'SBY', // Banjaran (Kediri) (app: A -> Excel: Stokis Surabaya)
+        '2149' => 'SBY', // Banjararum 08 (app: A -> Excel: Stokis Surabaya)
+        '4586' => 'SBY', // Permata Biru (app: P7 -> Excel: Stokis Surabaya)
+        '4908' => 'SBY', // Tulusrejo 12 (Bunga Cengkeh) (app: A -> Excel: Stokis Surabaya)
+        '1185' => 'SKB1', // Karangtengah (Sukabumi) (app: P7 -> Excel: Stokis Sukabumi 1)
+        '1241' => 'SKB1', // Cibatu (Cisaat) (app: P7 -> Excel: Stokis Sukabumi 1)
+        '3225' => 'SKB1', // Lembursitu (app: P7 -> Excel: Stokis Sukabumi 1)
+        '4516' => 'SRG1', // Situ Terate (app: SRG2 -> Excel: Stokis Serang 1)
+        '4426' => 'SRG2', // Toyomerto (app: P7 -> Excel: Stokis Serang 2)
+        '4435' => 'SRG2', // Pasuluhan (app: P7 -> Excel: Stokis Serang 2)
+        '5175' => 'SRG2', // Cigoong Serang (app: P7 -> Excel: Stokis Serang 2)
+        '626' => 'TNG1', // Kutoarjo 01 (app: BKS -> Excel: Stokis Tangerang 1)
+        '494' => 'TNG3', // Permata Tangerang (app: A -> Excel: Stokis Tangerang 3)
+        '4739' => 'TNG3', // Bukit Tiara (app: P7 -> Excel: Stokis Tangerang 3)
+        '4977' => 'TNG3', // Rajeg Asri (app: P7 -> Excel: Stokis Tangerang 3)
+    ];
+
     public const PENGECUALIAN_MASUK = ['143', '224', '229', '308', '2839', '2873', '2874', '3814', '3999', '2682', '3923', '4855', '5149', '5355', '2240', '2667', '3292'];
 
     /** Unit yang hanya order ke Stokis Jakarta sebelum batas 3 bulan, tetapi di Excel Fix tetap masuk (sheet Stokis Jakarta). */
@@ -496,6 +691,27 @@ class RekapUnitAktifController extends Controller
         return $peta[self::kunciStokis($vendor)] ?? null;
     }
 
+    /**
+     * Vendor Shop yang berformat "321401 - Stokis Purwakarta 1 - Stokis Purwakarta 1" dibersihkan:
+     * potongan angka (ID) dibuang, lalu dipakai potongan TERAKHIR yang cocok dengan daftar resmi stokis.
+     * Bila tidak ada yang cocok, nilai asli dikembalikan.
+     */
+    public static function bersihkanVendor(string $vendor): string
+    {
+        $v = trim($vendor);
+        if (! str_contains($v, ' - ')) {
+            return $v;
+        }
+        $bagian = array_values(array_filter(array_map('trim', explode(' - ', $v)), fn ($b) => $b !== '' && ! ctype_digit($b)));
+        foreach (array_reverse($bagian) as $b) {
+            if (self::kodeStokisResmi($b) !== null) {
+                return $b;
+            }
+        }
+
+        return $v;
+    }
+
     /** Nama vendor Shop -> penulisan di Excel souvenir (DEPOK 1 -> Stokis Depok 1, Pengelola Unit Aktif Khusus 1 -> PUA 1, SURABAYA 0 -> Stokis Surabaya). */
     public static function namaStokis(string $v): string
     {
@@ -514,6 +730,12 @@ class RekapUnitAktifController extends Controller
         return $v;
     }
 
+    /** Nama vendor sah = mengandung huruf. Isian sampah seperti "'-" atau "-" bukan stokis. */
+    public static function vendorValid(string $v): bool
+    {
+        return (bool) preg_match('/\pL/u', $v);
+    }
+
     /** Vendor pesanan terakhir termasuk Jakarta / Logistik? (dugaan aturan sheet "Stokis Jakarta") */
     public static function vendorJakarta(string $v): bool
     {
@@ -521,118 +743,15 @@ class RekapUnitAktifController extends Controller
     }
 
     /**
-     * Export mengikuti contoh Excel souvenir KLD27. Hanya unit dengan akun Shop aktif (role ua*) dan bukan BLOK.
-     * - "Stokis Akt, PUA, Stokis Psf.": pesanan terakhir (bayar, 3 bln) BUKAN dari Jakarta
-     * - "Stokis Jakarta": pesanan terakhir dari Jakarta / Logistik
-     * - "Tidak Ada Order": tidak ada pesanan dalam batas bulan
-     * Kolom pembanding di kanan (huruf miring "[cek]") dipakai untuk mencocokkan dengan Excel contoh.
+     * Pengelompokan unit untuk souvenir (grup stokis / jakarta / tanpa + status souvenir), persis yang dipakai halaman Rekap Unit Aktif.
+     * Dipisah supaya modul Souvenir memakai hasil yang SAMA dengan Rekap Unit Aktif dan export Excelnya.
+     *
+     * @param  array  $semua  hasil dataRekap()['data']
+     * @param  string $mode   'bayar' (default halaman), 'semua', 'jkt'
+     * @param  string $batas  tanggal batas pesanan (Y-m-d)
      */
-    private function exportSouvenir(array $semua, string $batas)
+    public function hitungKelompokSouvenir(array $semua, string $mode, string $batas): array
     {
-        $kolom = ['No', 'ID Record', 'No Cab', 'biMBA AIUEO Unit', 'Status', 'Ops', 'ID', 'first_name', 'last_name', 'roles', 'No Telp Unit', 'Alamat Unit', 'Rt', 'Rw', 'Provinsi', 'Kab/Kota', 'Kecamatan', 'Kel/Desa', 'Kode Pos', 'Rumus Acuan', 'Qty KLD27', 'Nama Stokis', 'Ceklist',
-            '[cek] Vendor Pesanan Terakhir', '[cek] Tgl Pesanan Terakhir', '[cek] ID Pesan', '[cek] Vendor Stokis 1 (Unit Kemitraan)', '[cek] Vendor Stokis 2', '[cek] Kelompok', '[cek] NIM', '[cek] Jml pesanan APA SAJA (kecuali batal)', '[cek] Tgl pesanan terakhir APA SAJA', '[cek] Vendor (apa saja)', '[cek] Status (apa saja)', '[cek] Kode SKU (apa saja)', '[cek] Pesanan lewat unit sesama mitra', '[cek] Stokis lewat unit sesama mitra', 'Catatan'];
-
-        $sheet = ['stokis' => [], 'jakarta' => [], 'tidak' => []];
-        $keluar = [['No', 'No Cab', 'biMBA AIUEO Unit', 'Kelompok', 'NIM', 'Dikeluarkan karena', 'Alasan BLOK', 'Roles di Shop']];
-        foreach ($semua as $r) {
-            if (empty($r['akun_aktif']) || ! empty($r['blok'])) {
-                $keluar[] = [count($keluar), (string) $r['no_cab'], $r['nama'], $r['kelompok'], $r['nim'], ! empty($r['blok']) ? 'BLOK' : 'Akun Shop tidak aktif (tanpa role ua/pua)', $r['alasan_blok'] ?? '', $r['role_shop'] ?? ''];
-                continue;
-            }
-            if (($r['grup'] ?? '') === 'terlewat') {
-                $keluar[] = [count($keluar), (string) $r['no_cab'], $r['nama'], $r['kelompok'], $r['nim'], 'Pesanan terakhir sebelum batas (tidak masuk ke sheet mana pun)', '', $r['role_shop'] ?? ''];
-                continue;
-            }
-            $punya = in_array($r['grup'] ?? '', ['stokis', 'jakarta'], true);
-            $vend  = (string) ($r['vendor'] ?? '');
-            // Ada pesanan ke stokis (bukan Jakarta) = sheet Stokis, dengan Nama Stokis dari pesanan stokis terakhir; hanya Jakarta = sheet Jakarta
-            $stokisV = (string) ($r['stokis_vendor'] ?? '');
-            $grup  = ! $punya ? 'tidak' : ($stokisV !== '' ? 'stokis' : (self::vendorJakarta($vend) ? 'jakarta' : 'stokis'));
-            if ($grup === 'stokis' && $stokisV !== '') {
-                $vend = $stokisV;
-            }
-            $sheet[$grup][] = [$r, $punya, $vend];
-        }
-
-        $susun = function (array $daftar, string $grup) use ($kolom) {
-            $isi = [$kolom];
-            foreach ($daftar as $i => [$r, $punya, $vend]) {
-                $u = $r['u'] ?? [];
-                $sh = $r['shop'] ?? [];
-                $isi[] = [
-                    $i + 1, $u['id_record'] ?? '', (string) $r['no_cab'], $r['nama'], $u['jenis'] ?? '', $u['ops'] ?? '',
-                    $sh['id'] ?? '', $sh['first'] ?? '', $sh['last'] ?? '', $sh['roles'] ?? $r['role_shop'],
-                    $u['telp'] ?? '', $u['alamat'] ?? '', $u['rt'] ?? '', $u['rw'] ?? '', $u['prov'] ?? '', $u['kab'] ?? '', $u['kec'] ?? '', $u['kel'] ?? '', $u['pos'] ?? '',
-                    '', 2,
-                    $grup === 'tidak' ? '' : ($grup === 'jakarta' ? 'Stokis Jakarta' : (self::namaStokis($vend) ?: $r['vs1'])),
-                    false,
-                    $vend, $r['tgl'] ?? '', (string) ($r['order_id'] ?? ''), $r['vs1'] ?? '', $r['vs2'] ?? '', $r['kelompok'] ?? '', $r['nim'] ?? '',
-                    $r['v']['apa']['jml'] ?? '', $r['v']['apa']['tgl'] ?? '', $r['v']['apa']['vendor'] ?? '', $r['v']['apa']['status'] ?? '', $r['v']['apa']['rumah'] ?? '',
-                    $r['via'] ?? '', $r['stokis_via'] ?? '',
-                    $grup === 'tidak' ? (! empty($r['tanpa_lama']) && ($r['tgl'] ?? '') !== '' ? 'Tidak ada orderan dalam batas bulan (pesanan terakhir ' . $r['tgl'] . ')' : 'Tidak ada orderan') : '',
-                ];
-            }
-            return $isi;
-        };
-
-        $sheets = [
-            'Stokis Akt, PUA, Stokis Psf.' => $susun($sheet['stokis'], 'stokis'),
-            'Tidak Ada Order'              => $susun($sheet['tidak'], 'tidak'),
-            'Stokis Jakarta'               => $susun($sheet['jakarta'], 'jakarta'),
-            'Dikeluarkan (cek)'            => $keluar,
-        ];
-        if (count($keluar) <= 1) {
-            unset($sheets['Dikeluarkan (cek)']); // tidak ada yang dikeluarkan: cukup 3 sheet seperti contoh Excel
-        }
-
-        $export = new class($sheets) implements \Maatwebsite\Excel\Concerns\WithMultipleSheets {
-            public function __construct(private array $s) {}
-            public function sheets(): array
-            {
-                $out = [];
-                foreach ($this->s as $judul => $data) {
-                    $out[] = new class($judul, $data) implements \Maatwebsite\Excel\Concerns\FromArray, \Maatwebsite\Excel\Concerns\WithTitle, \Maatwebsite\Excel\Concerns\WithStyles, \Maatwebsite\Excel\Concerns\ShouldAutoSize {
-                        public function __construct(private string $j, private array $d) {}
-                        public function array(): array { return $this->d; }
-                        public function title(): string { return mb_substr($this->j, 0, 31); }
-                        public function styles(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet) { return [1 => ['font' => ['bold' => true]]]; }
-                    };
-                }
-                return $out;
-            }
-        };
-
-        return \Maatwebsite\Excel\Facades\Excel::download($export, 'souvenir-kld27-' . date('Ymd') . '.xlsx');
-    }
-
-    public function index(Request $request)
-    {
-        $cache = $this->dataRekap($request->boolean('segarkan'));
-        $semua = $cache['data'];
-        $waktuData = $cache['waktu'];
-        $diag = $cache['diag'] ?? [];
-
-        $q        = trim((string) $request->input('q'));
-        $fCab     = trim((string) $request->input('cab'));
-        $fNim     = trim((string) $request->input('nim'));
-        $fIdPesan = trim((string) $request->input('id_pesan'));
-        $fRumah   = strtoupper(trim((string) $request->input('rumah')));
-        $fRole    = trim((string) $request->input('role'));
-        $fDari    = trim((string) $request->input('tgl_dari'));
-        $fSampai  = trim((string) $request->input('tgl_sampai'));
-        $fMin     = (int) $request->input('min_pesanan');
-        $fStokis  = strtoupper(trim((string) $request->input('stokis')));
-        $fJenis   = trim((string) $request->input('jenis'));  // filter Jenis Unit ('-' = kosong)
-        $vendor   = trim((string) $request->input('vendor'));
-        $kelompok = strtoupper((string) $request->input('kelompok', 'YPAI')); // YPAI (default), PUA, SEMUA
-        if ($kelompok === 'PUW1') {
-            $kelompok = 'PUA';
-        }
-        $bulan    = max(1, min(24, (int) ($request->input('bulan') ?: 3)));
-        $souv     = (string) $request->input('souvenir', 'dasar');  // dasar (default: semua unit tanpa role ua_block), layak, semua, blok, lama, belum
-        $batas    = Carbon::now()->subMonths($bulan)->startOfMonth()->format('Y-m-d'); // mulai tanggal 1 bulan tsb (mis. 12 Des - 3 bln = 1 Sep)
-        $mode     = in_array($request->input('pesanan'), ['semua', 'bayar', 'jkt'], true) ? $request->input('pesanan') : 'bayar';
-
         foreach ($semua as &$r) {
             $r = array_merge($r, $r['v'][$mode]);
         }
@@ -783,6 +902,239 @@ class RekapUnitAktifController extends Controller
             $r['souv'] = self::statusSouvenir($r, $batas);
         }
         unset($r);
+
+        return $semua;
+    }
+
+    /**
+     * Bagi unit yang sudah dikelompokkan menjadi sheet stokis / jakarta / tidak (tuple [baris, punya, vendor]) dan daftar yang dikeluarkan.
+     *
+     * @return array{0: array, 1: array}
+     */
+    public function kelompokSouvenir(array $semua): array
+    {
+        $keluar = [['No', 'No Cab', 'biMBA AIUEO Unit', 'Kelompok', 'NIM', 'Dikeluarkan karena', 'Alasan BLOK', 'Roles di Shop']];
+        $sheet = ['stokis' => [], 'jakarta' => [], 'tidak' => []];
+        foreach ($semua as $r) {
+            if (empty($r['akun_aktif']) || ! empty($r['blok'])) {
+                $keluar[] = [count($keluar), (string) $r['no_cab'], $r['nama'], $r['kelompok'], $r['nim'], ! empty($r['blok']) ? 'BLOK' : 'Akun Shop tidak aktif (tanpa role ua/pua)', $r['alasan_blok'] ?? '', $r['role_shop'] ?? ''];
+                continue;
+            }
+            if (($r['grup'] ?? '') === 'terlewat') {
+                $keluar[] = [count($keluar), (string) $r['no_cab'], $r['nama'], $r['kelompok'], $r['nim'], 'Pesanan terakhir sebelum batas (tidak masuk ke sheet mana pun)', '', $r['role_shop'] ?? ''];
+                continue;
+            }
+            // unit tanpa pesanan sendiri tetapi unit sesama mitra memesan lewat stokis: ikut sheet Stokis (seperti catatan "satu mitra dengan unit ..." di Excel)
+            $punya = in_array($r['grup'] ?? '', ['stokis', 'jakarta'], true)
+                || (($r['stokis_via'] ?? '') !== '' && trim((string) ($r['stokis_vendor'] ?? '')) !== '');
+            $vend  = (string) ($r['vendor'] ?? '');
+            // Ada pesanan ke stokis (bukan Jakarta) = sheet Stokis, dengan Nama Stokis dari pesanan stokis terakhir; hanya Jakarta = sheet Jakarta
+            $stokisV = (string) ($r['stokis_vendor'] ?? '');
+            if (! self::vendorValid($stokisV)) {
+                $stokisV = '';
+            }
+            if ($punya && $stokisV === '' && ! self::vendorValid($vend)) {
+                // vendor pesanan hanya isian sampah ("'-"): pakai Vendor Stokis 1/2 di Unit Kemitraan bila cocok dengan daftar resmi, jika tidak = Stokis Jakarta
+                foreach ([(string) ($r['vs1'] ?? ''), (string) ($r['vs2'] ?? '')] as $cand) {
+                    $cand = self::bersihkanVendor($cand);
+                    if (self::vendorValid($cand) && self::kodeStokisResmi($cand) !== null) {
+                        $stokisV = $cand;
+                        break;
+                    }
+                }
+                if ($stokisV === '') {
+                    $vend = 'Stokis Jakarta';
+                }
+            }
+            $paksa = self::PAKSA_STOKIS[ltrim((string) $r['no_cab'], '0')] ?? null;
+            if ($paksa === 'P7') {
+                $punya = false;
+            } elseif ($paksa !== null) {
+                $punya = true;
+                $stokisV = '';
+                $vend = $paksa === 'A' ? 'Stokis Jakarta' : (self::DAFTAR_STOKIS[$paksa][0] ?? 'Stokis Jakarta');
+                if ($paksa !== 'A' && isset(self::DAFTAR_STOKIS[$paksa])) {
+                    $stokisV = $vend;
+                }
+            }
+            $grup  = ! $punya ? 'tidak' : ($stokisV !== '' ? 'stokis' : (self::vendorJakarta($vend) ? 'jakarta' : 'stokis'));
+            if ($grup === 'stokis' && $stokisV !== '') {
+                $vend = $stokisV;
+            }
+            $sheet[$grup][] = [$r, $punya, $vend];
+        }
+
+        return [$sheet, $keluar];
+    }
+
+    /**
+     * Daftar penerima souvenir per stokis (untuk modul Souvenir), memakai data & aturan yang sama dengan Rekap Unit Aktif.
+     * Setting sama dengan tampilan bawaan halaman: pesanan dibayar, batas 3 bulan.
+     *
+     * @return array{waktu:string, unit:array<int,array>, keluar:int}
+     */
+    public function daftarSouvenirStokis(string $kelompok = 'YPAI', bool $segarkan = false): array
+    {
+        $cache = $this->dataRekap($segarkan);
+        $semua = $cache['data'];
+        $batas = Carbon::now()->subMonths(3)->startOfMonth()->format('Y-m-d');
+        $semua = $this->hitungKelompokSouvenir($semua, 'bayar', $batas);
+        if ($kelompok !== 'SEMUA') {
+            $semua = array_values(array_filter($semua, fn ($r) => $r['kelompok'] === $kelompok));
+        }
+
+        [$sheet] = $this->kelompokSouvenir($semua);
+
+        $unit = [];
+        $total = 0;
+        foreach (['stokis', 'jakarta', 'tidak'] as $grup) {
+            foreach ($sheet[$grup] as [$r, $punya, $vend]) {
+                $total++;
+                $u = $r['u'] ?? [];
+                $catatanVendor = '';
+                if ($grup === 'jakarta') {
+                    $nama = 'Stokis Jakarta';
+                    $kode = 'A';
+                } elseif ($grup === 'tidak') {
+                    $nama = 'Tidak Ada Order';
+                    $kode = 'P7';
+                } else {
+                    $vend = self::bersihkanVendor((string) $vend);
+                    $nama = self::namaStokis($vend) ?: self::bersihkanVendor((string) ($r['vs1'] ?? ''));
+                    $kode = self::kodeStokisResmi($vend) ?? self::kodeStokisResmi($nama);
+                    if ($kode === null) {
+                        // vendor tidak ada di daftar resmi stokis (mis. "Stokis TK", "English biMBA"): bukan stokis, sama seperti Excel = Stokis Jakarta
+                        $catatanVendor = 'Vendor "' . ($vend !== '' ? $vend : $nama) . '" tidak ada di daftar stokis resmi, dimasukkan ke Stokis Jakarta';
+                        $nama = 'Stokis Jakarta';
+                        $kode = 'A';
+                    }
+                }
+                $unit[] = [
+                    'id_record'   => (string) ($u['id_record'] ?? '') !== '' ? (string) $u['id_record'] : 'NC' . $r['no_cab'],
+                    'no_cab'      => (string) $r['no_cab'],
+                    'nama_unit'   => $r['nama'],
+                    'jenis_unit'  => $u['jenis'] ?? null,
+                    'status_unit' => $u['ops'] ?? null,
+                    'no_telp'     => $u['telp'] ?? null,
+                    'alamat'      => $u['alamat'] ?? null,
+                    'kab_kota'    => $u['kab'] ?? null,
+                    'provinsi'    => $u['prov'] ?? null,
+                    'kode_stokis' => $kode,
+                    'nama_stokis' => $nama !== '' ? $nama : 'Tanpa Nama Stokis',
+                    // alasan penempatan (hanya untuk pemeriksaan di modul Souvenir; tidak disimpan ke database)
+                    'info'        => [
+                        'grup'           => $grup,
+                        'catatan'        => $catatanVendor,
+                        'vendor_pesanan' => (string) ($r['vendor'] ?? ''),
+                        'tgl_pesanan'    => (string) ($r['tgl'] ?? ''),
+                        'stokis_vendor'  => (string) ($r['stokis_vendor'] ?? ''),
+                        'stokis_via'     => (string) ($r['stokis_via'] ?? ''),
+                        'via'            => (string) ($r['via'] ?? ''),
+                        'vs1'            => (string) ($r['vs1'] ?? ''),
+                        'vs2'            => (string) ($r['vs2'] ?? ''),
+                        'nim'            => (string) ($r['nim'] ?? ''),
+                    ],
+                ];
+            }
+        }
+
+        return ['waktu' => $cache['waktu'] ?? '', 'unit' => $unit, 'jumlah' => $total];
+    }
+
+    /**
+     * Export mengikuti contoh Excel souvenir KLD27. Hanya unit dengan akun Shop aktif (role ua*) dan bukan BLOK.
+     * - "Stokis Akt, PUA, Stokis Psf.": pesanan terakhir (bayar, 3 bln) BUKAN dari Jakarta
+     * - "Stokis Jakarta": pesanan terakhir dari Jakarta / Logistik
+     * - "Tidak Ada Order": tidak ada pesanan dalam batas bulan
+     * Kolom pembanding di kanan (huruf miring "[cek]") dipakai untuk mencocokkan dengan Excel contoh.
+     */
+    private function exportSouvenir(array $semua, string $batas)
+    {
+        $kolom = ['No', 'ID Record', 'No Cab', 'biMBA AIUEO Unit', 'Status', 'Ops', 'ID', 'first_name', 'last_name', 'roles', 'No Telp Unit', 'Alamat Unit', 'Rt', 'Rw', 'Provinsi', 'Kab/Kota', 'Kecamatan', 'Kel/Desa', 'Kode Pos', 'Rumus Acuan', 'Qty KLD27', 'Nama Stokis', 'Ceklist',
+            '[cek] Vendor Pesanan Terakhir', '[cek] Tgl Pesanan Terakhir', '[cek] ID Pesan', '[cek] Vendor Stokis 1 (Unit Kemitraan)', '[cek] Vendor Stokis 2', '[cek] Kelompok', '[cek] NIM', '[cek] Jml pesanan APA SAJA (kecuali batal)', '[cek] Tgl pesanan terakhir APA SAJA', '[cek] Vendor (apa saja)', '[cek] Status (apa saja)', '[cek] Kode SKU (apa saja)', '[cek] Pesanan lewat unit sesama mitra', '[cek] Stokis lewat unit sesama mitra', 'Catatan'];
+
+        [$sheet, $keluar] = $this->kelompokSouvenir($semua);
+
+        $susun = function (array $daftar, string $grup) use ($kolom) {
+            $isi = [$kolom];
+            foreach ($daftar as $i => [$r, $punya, $vend]) {
+                $u = $r['u'] ?? [];
+                $sh = $r['shop'] ?? [];
+                $isi[] = [
+                    $i + 1, $u['id_record'] ?? '', (string) $r['no_cab'], $r['nama'], $u['jenis'] ?? '', $u['ops'] ?? '',
+                    $sh['id'] ?? '', $sh['first'] ?? '', $sh['last'] ?? '', $sh['roles'] ?? $r['role_shop'],
+                    $u['telp'] ?? '', $u['alamat'] ?? '', $u['rt'] ?? '', $u['rw'] ?? '', $u['prov'] ?? '', $u['kab'] ?? '', $u['kec'] ?? '', $u['kel'] ?? '', $u['pos'] ?? '',
+                    '', 2,
+                    $grup === 'tidak' ? '' : ($grup === 'jakarta' ? 'Stokis Jakarta' : (self::namaStokis($vend) ?: $r['vs1'])),
+                    false,
+                    $vend, $r['tgl'] ?? '', (string) ($r['order_id'] ?? ''), $r['vs1'] ?? '', $r['vs2'] ?? '', $r['kelompok'] ?? '', $r['nim'] ?? '',
+                    $r['v']['apa']['jml'] ?? '', $r['v']['apa']['tgl'] ?? '', $r['v']['apa']['vendor'] ?? '', $r['v']['apa']['status'] ?? '', $r['v']['apa']['rumah'] ?? '',
+                    $r['via'] ?? '', $r['stokis_via'] ?? '',
+                    $grup === 'tidak' ? (! empty($r['tanpa_lama']) && ($r['tgl'] ?? '') !== '' ? 'Tidak ada orderan dalam batas bulan (pesanan terakhir ' . $r['tgl'] . ')' : 'Tidak ada orderan') : '',
+                ];
+            }
+            return $isi;
+        };
+
+        $sheets = [
+            'Stokis Akt, PUA, Stokis Psf.' => $susun($sheet['stokis'], 'stokis'),
+            'Tidak Ada Order'              => $susun($sheet['tidak'], 'tidak'),
+            'Stokis Jakarta'               => $susun($sheet['jakarta'], 'jakarta'),
+            'Dikeluarkan (cek)'            => $keluar,
+        ];
+        if (count($keluar) <= 1) {
+            unset($sheets['Dikeluarkan (cek)']); // tidak ada yang dikeluarkan: cukup 3 sheet seperti contoh Excel
+        }
+
+        $export = new class($sheets) implements \Maatwebsite\Excel\Concerns\WithMultipleSheets {
+            public function __construct(private array $s) {}
+            public function sheets(): array
+            {
+                $out = [];
+                foreach ($this->s as $judul => $data) {
+                    $out[] = new class($judul, $data) implements \Maatwebsite\Excel\Concerns\FromArray, \Maatwebsite\Excel\Concerns\WithTitle, \Maatwebsite\Excel\Concerns\WithStyles, \Maatwebsite\Excel\Concerns\ShouldAutoSize {
+                        public function __construct(private string $j, private array $d) {}
+                        public function array(): array { return $this->d; }
+                        public function title(): string { return mb_substr($this->j, 0, 31); }
+                        public function styles(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet) { return [1 => ['font' => ['bold' => true]]]; }
+                    };
+                }
+                return $out;
+            }
+        };
+
+        return \Maatwebsite\Excel\Facades\Excel::download($export, 'souvenir-kld27-' . date('Ymd') . '.xlsx');
+    }
+
+    public function index(Request $request)
+    {
+        $cache = $this->dataRekap($request->boolean('segarkan'));
+        $semua = $cache['data'];
+        $waktuData = $cache['waktu'];
+        $diag = $cache['diag'] ?? [];
+
+        $q        = trim((string) $request->input('q'));
+        $fCab     = trim((string) $request->input('cab'));
+        $fNim     = trim((string) $request->input('nim'));
+        $fIdPesan = trim((string) $request->input('id_pesan'));
+        $fRumah   = strtoupper(trim((string) $request->input('rumah')));
+        $fRole    = trim((string) $request->input('role'));
+        $fDari    = trim((string) $request->input('tgl_dari'));
+        $fSampai  = trim((string) $request->input('tgl_sampai'));
+        $fMin     = (int) $request->input('min_pesanan');
+        $fStokis  = strtoupper(trim((string) $request->input('stokis')));
+        $fJenis   = trim((string) $request->input('jenis'));  // filter Jenis Unit ('-' = kosong)
+        $vendor   = trim((string) $request->input('vendor'));
+        $kelompok = strtoupper((string) $request->input('kelompok', 'YPAI')); // YPAI (default), PUA, SEMUA
+        if ($kelompok === 'PUW1') {
+            $kelompok = 'PUA';
+        }
+        $bulan    = max(1, min(24, (int) ($request->input('bulan') ?: 3)));
+        $souv     = (string) $request->input('souvenir', 'dasar');  // dasar (default: semua unit tanpa role ua_block), layak, semua, blok, lama, belum
+        $batas    = Carbon::now()->subMonths($bulan)->startOfMonth()->format('Y-m-d'); // mulai tanggal 1 bulan tsb (mis. 12 Des - 3 bln = 1 Sep)
+        $mode     = in_array($request->input('pesanan'), ['semua', 'bayar', 'jkt'], true) ? $request->input('pesanan') : 'bayar';
+
+        $semua = $this->hitungKelompokSouvenir($semua, $mode, $batas);
 
         $opsi = ['nama' => [], 'cab' => [], 'nim' => [], 'id' => [], 'role' => []];
         foreach ($semua as $r) {

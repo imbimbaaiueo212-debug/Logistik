@@ -14,13 +14,13 @@
 @endpush
 
 
-@section('title', 'Edit Quotation')
+@section('title', 'Edit Purchase Request')
 
 @section('content')
 
 <div class="bg-white p-6 rounded-2xl shadow">
 
-    <h2 class="text-xl font-bold mb-4">Edit Quotation</h2>
+    <h2 class="text-xl font-bold mb-4">Edit Purchase Request</h2>
 
     <form method="POST" action="{{ route('quotation.update', $quotation->id) }}">
         @csrf

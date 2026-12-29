@@ -17,7 +17,7 @@ class PoPenerimaanController extends Controller
 {
     private function izin(): void
     {
-        abort_unless(Auth::check() && Auth::user()->hasModule('suplier'), 403);
+        abort_unless(Auth::check() && (Auth::user()->hasModule('suplier') || Auth::user()->hasModule('pembelian')), 403);
         abort_unless(PoSelisih::siap(), 500, 'Kolom tautan PO belum ada. Jalankan: php artisan migrate');
     }
 

@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('title', 'Stok Masuk')
 
@@ -23,12 +23,10 @@
             @endforeach
         </select>
 
-        <select name="warehouse_id" class="border p-2 mb-4 w-full rounded-lg">
-            <option value="">Pilih Gudang</option>
-            @foreach($warehouses as $w)
-                <option value="{{ $w->id }}">{{ $w->name }}</option>
-            @endforeach
-        </select>
+        <div class="mb-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm px-4 py-3">
+            Barang yang datang dicatat di <b>Gudang Pabrikasi</b> dan belum bisa didistribusikan.
+            Setelah dicek pabrikasi, yang OK otomatis masuk ke <b>Gudang Logistik</b>.
+        </div>
 
         <!-- TABLE -->
         <table class="w-full border rounded-lg overflow-hidden mb-6">

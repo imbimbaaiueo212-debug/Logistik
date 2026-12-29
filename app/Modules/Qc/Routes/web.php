@@ -5,6 +5,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Modules\Qc\Http\Controllers\QcOutgoingController;
+use App\Modules\Qc\Http\Controllers\QcRumahController;
 
 // ====================== QC OUTGOING ======================
 Route::prefix('qc-outgoing')
@@ -25,6 +26,11 @@ Route::prefix('qc-outgoing')
 
         Route::post('/store', [App\Modules\Qc\Http\Controllers\QcOutgoingController::class, 'qcStore'])
             ->name('store');
+
+        // DLC, EBT, INV, BSS, Logistik Aktif, Logistik Pasif (dari Persiapan -> QC)
+        Route::get('/rumah/{sumber}', [QcRumahController::class, 'index'])
+            ->where('sumber', '[a-z-]+')->name('rumah');
+        Route::post('/rumah-store', [QcRumahController::class, 'store'])->name('rumah.store');
 
         // Order Manual
         Route::get('/order-manual', [App\Modules\Qc\Http\Controllers\QcOutgoingController::class, 'orderManual'])

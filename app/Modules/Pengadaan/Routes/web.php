@@ -13,7 +13,8 @@ use App\Modules\Pengadaan\Http\Controllers\PenerimaanBarangController;
 Route::prefix('po')->name('po.')->group(function () {
     Route::get('/', [PurchaseOrderController::class, 'index'])->name('index');
     Route::get('/create', [PurchaseOrderController::class, 'create'])->name('create');
-    Route::post('/', [PurchaseOrderController::class, 'store'])->name('store');
+    Route::post('/', [PurchaseOrderController::class, 'store'])->name('store')->middleware('throttle:30,1');
+    Route::post('/ambil-pr', [PurchaseOrderController::class, 'ambilPr'])->name('ambil-pr')->middleware(['auth', 'throttle:10,1']);
     Route::get('/{po}/edit', [PurchaseOrderController::class, 'edit'])->name('edit');
     Route::put('/{po}', [PurchaseOrderController::class, 'update'])->name('update');
     Route::delete('/{po}', [PurchaseOrderController::class, 'destroy'])->name('destroy');
@@ -38,7 +39,7 @@ Route::get('/{id}/excel', [\App\Modules\Pengadaan\Http\Controllers\PurchaseOrder
 });
 
 // ====================== GOODS RECEIPT ======================
-Route::prefix('gr')->name('gr.')->group(function () {
+Route::prefix('gr')->name('gr.')->middleware('auth')->group(function () {
     Route::get('/', [GoodsReceiptController::class, 'index'])->name('index');
     Route::get('/create', [GoodsReceiptController::class, 'create'])->name('create');
     Route::get('/po/{id}', [GoodsReceiptController::class, 'getPO']);

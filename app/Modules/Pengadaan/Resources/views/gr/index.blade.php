@@ -1,18 +1,26 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
-@section('title', 'Stok Masuk')
+@section('title', 'Stok Masuk (Penerimaan)')
 
 @section('content')
 
 <div class="bg-white p-6 rounded-2xl shadow">
 
     <div class="flex justify-between items-center mb-6">
-        <h2 class="text-2xl font-bold">Stok Masuk</h2>
+        <h2 class="text-2xl font-bold">Stok Masuk (Penerimaan)</h2>
 
+        <div class="flex items-center gap-2">
+            @if(\Illuminate\Support\Facades\Route::has('penerimaan-barang.tahun'))
+            <a href="{{ route('penerimaan-barang.tahun') }}"
+               class="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-5 py-2.5 rounded-xl text-sm font-medium transition">
+                Rekap / Import Penerimaan
+            </a>
+            @endif
         <a href="{{ route('gr.create') }}" 
            class="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition">
             + Tambah Stok Masuk
         </a>
+        </div>
     </div>
 
     <div class="overflow-x-auto">
@@ -27,7 +35,7 @@
                     <th class="p-3 text-center">Total</th>
                     <th class="p-3 text-center">OK</th>
                     <th class="p-3 text-center">Reject</th>
-                    <th class="p-3 text-center">QC</th>
+                    <th class="p-3 text-center">Cek Pabrikasi</th>
                     <th class="p-3 text-center">Aksi</th>
                 </tr>
             </thead>
@@ -67,11 +75,11 @@
                     <td class="text-center">
                         @if($r->items->every(fn($i) => $i->isQcDone()))
                             <span class="bg-green-200 text-green-800 px-2 py-1 rounded text-xs">
-                                QC Done
+                                Sudah Dicek Pabrikasi
                             </span>
                         @else
                             <span class="bg-yellow-200 text-yellow-800 px-2 py-1 rounded text-xs">
-                                Belum QC
+                                Menunggu Cek Pabrikasi
                             </span>
                         @endif
                     </td>
@@ -88,7 +96,7 @@
                         @if($r->items->contains(fn($i) => !$i->isQcDone()))
                         <a href="{{ route('gr.qc.page', $r->id) }}"
                            class="bg-blue-600 text-white px-2 py-1 rounded text-xs">
-                            QC
+                            Cek Pabrikasi
                         </a>
                         @endif
 

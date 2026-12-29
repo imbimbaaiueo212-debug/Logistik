@@ -1,6 +1,6 @@
 @extends('layouts.panel')
 
-@section('title', 'Detail Quotation')
+@section('title', 'Detail Purchase Request')
 
 @section('content')
 
@@ -8,7 +8,7 @@
 
    <div class="flex justify-between items-center mb-4">
     <h2 class="text-xl font-bold">
-        Quotation #{{ $quotation->id }}
+        Purchase Request {{ $quotation->number }}
     </h2>
 
     <a href="{{ route('quotation.index') }}"
@@ -21,6 +21,9 @@
             <p><strong>Supplier:</strong> {{ $quotation->suppliers->pluck('supplier.name')->join(', ') }}</p>
                 <p><strong>Tanggal:</strong> {{ \Carbon\Carbon::parse($quotation->date)->format('d-m-Y') }}</p>
                     <p><strong>Status:</strong> {{ $quotation->status }}</p>
+        @if($quotation->status === 'approved' && \Illuminate\Support\Facades\Schema::hasColumn('quotations', 'token'))
+            <p><strong>Token:</strong> <span class="font-mono text-lg font-bold tracking-widest">{{ $quotation->pastikanToken() }}</span></p>
+        @endif
     </div>
 
     <table class="w-full border">
@@ -58,7 +61,7 @@
     @endphp
     @if($poQ->isNotEmpty())
         <div class="mt-6 border-t pt-4">
-            <h3 class="font-semibold mb-2">Pesanan (PO) dari quotation ini</h3>
+            <h3 class="font-semibold mb-2">Pesanan (PO) dari Purchase Request ini</h3>
             @foreach($poQ as $po)
                 @php [$stTeks, $stKelas] = app(\App\Modules\Pengadaan\Services\PoSelisih::class)->statusPo($po); @endphp
                 <div class="my-1">

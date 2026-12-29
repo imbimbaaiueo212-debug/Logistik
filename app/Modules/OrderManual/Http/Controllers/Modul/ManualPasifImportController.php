@@ -141,8 +141,10 @@ class ManualPasifImportController extends Controller
             $ringkas[$m['status']]++;
             $asing = [];
             foreach ($items as $it) {
-                if (! isset($produk[strtoupper($it['kode'])])) {
+                $p = $produk[strtoupper($it['kode'])] ?? null;
+                if (! $p) {
                     $asing[] = $it['kode'];
+                    continue;
                 }
             }
             $baris[] = [
@@ -340,79 +342,10 @@ class ManualPasifImportController extends Controller
     // ------------------------------------------------------------------ cocokkan dengan order Shop (tanpa Kasdana)
     public function cocokkanShop()
     {
-        $memo = ManualModulOrder::whereNotNull('jenis_pasif')
-            ->where(fn ($q) => $q->whereNull('order_id')->orWhere('order_id', ''))
-            ->get()->groupBy('manual_id');
-
-        $dipakai = ManualModulOrder::whereNotNull('order_id')->where('order_id', '!=', '')->pluck('order_id')->unique()->flip();
-
-        $cocok = 0; $belum = 0;
-        foreach ($memo as $manualId => $rows) {
-            $h = $rows->first();
-            $cab = ltrim(trim((string) $h->billing_last_name), '0');
-            $namaNorm = PasifUnitMatcher::norm($h->billing_first_name);
-            if ($cab === '' && $namaNorm === '') {
-                $belum++;
-                continue;
-            }
-            $skuMemo = $rows->pluck('product_sku')->filter()->map(fn ($s) => strtoupper(trim($s)))->unique()->values();
-            if ($skuMemo->isEmpty()) {
-                $belum++;
-                continue;
-            }
-
-            $q = BimbashopOrder::query()->whereNotNull('order_id');
-            if ($cab !== '') {
-                $q->where(function ($w) use ($cab) {
-                    $w->where('billing_last_name', $cab)
-                      ->orWhereRaw("TRIM(LEADING '0' FROM billing_last_name) = ?", [$cab]);
-                });
-            } else {
-                $q->where('billing_first_name', 'like', '%' . trim((string) $h->billing_first_name) . '%');
-            }
-            if ($h->created_at) {
-                $q->where('order_date', '>=', $h->created_at->copy()->subDay());
-            }
-
-            $terbaik = null; $skorTerbaik = 0;
-            foreach ($q->get(['order_id', 'order_date', 'status', 'billing_first_name', 'item_sku'])->groupBy('order_id') as $oid => $items) {
-                if (isset($dipakai[(string) $oid])) {
-                    continue;
-                }
-                $nama = PasifUnitMatcher::norm($items->first()->billing_first_name);
-                $namaOk = $nama === $namaNorm || ($nama !== '' && $namaNorm !== '' && levenshtein(substr($nama, 0, 200), substr($namaNorm, 0, 200)) <= 2);
-                if (! $namaOk) {
-                    continue;
-                }
-                $skuShop = $items->pluck('item_sku')->filter()->map(fn ($s) => strtoupper(trim($s)))->unique();
-                $skor = $skuMemo->intersect($skuShop)->count() / max(1, $skuMemo->count());
-                if ($skor < 0.5) {
-                    continue;
-                }
-                if ($skor > $skorTerbaik || ($skor === $skorTerbaik && $terbaik && $items->first()->order_date < $terbaik->first()->order_date)) {
-                    $skorTerbaik = $skor;
-                    $terbaik = $items;
-                }
-            }
-
-            if (! $terbaik) {
-                $belum++;
-                continue;
-            }
-
-            $shop = $terbaik->first();
-            ManualModulOrder::where('manual_id', $manualId)->update([
-                'order_id'         => (string) $shop->order_id,
-                'order_date'       => $shop->order_date ?: $h->order_date,
-                'status_bimbashop' => strtolower(trim((string) $shop->status)),
-                'catatan'          => DB::raw("CONCAT(COALESCE(catatan,''), '\n[COCOK SHOP] " . now()->format('d/m/Y H:i') . "')"),
-            ]);
-            $dipakai[(string) $shop->order_id] = true;
-            $cocok++;
-        }
+        $h = \App\Modules\OrderManual\Services\PasifShopCocok::jalankan();
 
         return redirect()->route('order-manual-modul.import-pasif')->with('success',
-            "Pencocokan order Shop selesai.<br>Ketemu dan ID Pesanan terisi: <b>{$cocok}</b> order<br>Belum ketemu di Shop: <b>{$belum}</b> order (coba lagi setelah order Shop diimport)."
+            "Pencocokan order Shop selesai.<br>Ketemu dan ID Pesanan terisi: <b>{$h['cocok']}</b> order<br>Belum ketemu di Shop: <b>{$h['belum']}</b> order (coba lagi setelah order Shop diimport)."
         );
     }
 

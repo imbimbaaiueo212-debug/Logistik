@@ -42,6 +42,11 @@ class ShippingMethod
             return ['Diambil Sendiri', null];
         }
 
+        // "Dikirim - Ready Stock" / "Dikirim - Pre Order" = metode internal toko, bukan nama kurir
+        if (preg_match('/^dikirim\b/i', $teks)) {
+            return [null, null];
+        }
+
         // Bukan jasa kurir sungguhan
         if (preg_match('/^(flat\s*rate|free\s*shipping|gratis|tidak ada|-)$/i', $teks)) {
             return [null, null];
@@ -57,6 +62,30 @@ class ShippingMethod
         $bagian = explode(' ', $teks, 2);
 
         return [$bagian[0], self::bersihkanService($bagian[1] ?? '')];
+    }
+
+    /**
+     * Status kirim saat sync dari biMBA Shop.
+     * Ongkir > 0 = Dikirim. Ongkir 0: Diambil hanya bila Shipping Method menyebut ambil/pickup atau kosong;
+     * metode lain (mis. "Dikirim - Ready Stock") tetap Dikirim karena ongkirnya memang Rp 0.
+     */
+    public static function statusKirim($shipTotal, ?string $metode): string
+    {
+        if ((int) $shipTotal > 0) {
+            return 'Dikirim';
+        }
+        $metode = trim((string) $metode);
+        if ($metode === '' || $metode === '-') {
+            return 'Diambil';
+        }
+        if (preg_match('/ambil|pick\s*up|pickup/i', $metode)) {
+            return 'Diambil';
+        }
+        if (preg_match('/^(flat\s*rate|free\s*shipping|gratis)$/i', $metode)) {
+            return 'Diambil';
+        }
+
+        return 'Dikirim';
     }
 
     /**

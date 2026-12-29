@@ -45,7 +45,7 @@
             @endphp
             @forelse($quotations as $q)
             <tr class="border-t text-center">
-                <td>#{{ $q->id }}</td>
+                <td class="p-2 whitespace-nowrap">{{ $q->number ?: '#' . $q->id }}</td>
                 <td>
                     {{ $q->suppliers->pluck('supplier.name')->join(', ') }}
                 </td>
@@ -64,6 +64,9 @@
                          {{ $q->status == 'created PO' ? 'bg-red-500' : '' }}">
                         {{ $q->status }}
                     </span>
+                    @if($q->status === 'approved' && \Illuminate\Support\Facades\Schema::hasColumn('quotations', 'token'))
+                        <div class="mt-1 text-xs text-gray-600 whitespace-nowrap">Token: <b class="font-mono tracking-widest">{{ $q->pastikanToken() }}</b></div>
+                    @endif
                 </td>
                 <td>
                     @forelse(($poPerQuot[$q->id] ?? collect()) as $po)
@@ -127,15 +130,10 @@
         </form>
     @endif
 
-    {{-- APPROVED → CONVERT PO (cadangan: biasanya PO sudah dibuat otomatis saat approve; tombol ini hanya muncul kalau pembuatan PO otomatis gagal) --}}
+    {{-- APPROVED → buat PO dengan No PR + token --}}
     @if($q->status == 'approved')
-        <form method="POST"
-              action="{{ route('quotation.convert.po', [$q->id, $q->suppliers->first()->supplier_id]) }}">
-            @csrf
-            <button class="bg-purple-600 text-white px-2 py-1 rounded text-sm">
-                Convert PO
-            </button>
-        </form>
+        <a href="{{ route('po.index', ['pr' => $q->id]) }}"
+           class="bg-purple-600 text-white px-2 py-1 rounded text-sm">Buat PO</a>
     @endif
 
 </td>

@@ -49,17 +49,9 @@ class StockMovementController extends Controller
         // 🔥 FORMAT DATA UNTUK VIEW (BIAR GA RIBET DI BLADE)
         $movements->getCollection()->transform(function ($m) {
 
-            // Tentukan masuk / keluar dari type
-            if (in_array($m->type, ['gr', 'transfer_in'])) {
-                $m->qty_masuk = $m->qty;
-                $m->qty_keluar = 0;
-            } elseif (in_array($m->type, ['transfer_out'])) {
-                $m->qty_masuk = 0;
-                $m->qty_keluar = $m->qty;
-            } else {
-                $m->qty_masuk = 0;
-                $m->qty_keluar = 0;
-            }
+            // arah mengikuti tanda qty
+            $m->qty_masuk = $m->qty > 0 ? $m->qty : 0;
+            $m->qty_keluar = $m->qty < 0 ? abs($m->qty) : 0;
 
             return $m;
         });
@@ -86,14 +78,9 @@ class StockMovementController extends Controller
             'user'
         ])->findOrFail($id);
 
-        // 🔥 FORMAT DETAIL
-        if (in_array($movement->type, ['gr', 'transfer_in'])) {
-            $movement->qty_masuk = $movement->qty;
-            $movement->qty_keluar = 0;
-        } elseif ($movement->type === 'transfer_out') {
-            $movement->qty_masuk = 0;
-            $movement->qty_keluar = $movement->qty;
-        }
+        // arah mengikuti tanda qty
+        $movement->qty_masuk = $movement->qty > 0 ? $movement->qty : 0;
+        $movement->qty_keluar = $movement->qty < 0 ? abs($movement->qty) : 0;
 
         return view('stok::stock_movements.show', compact('movement'));
     }

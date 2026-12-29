@@ -20,7 +20,7 @@ class PoTerimaController extends Controller
 {
     private function izin(): void
     {
-        abort_unless(Auth::check() && Auth::user()->hasModule('suplier'), 403);
+        abort_unless(Auth::check() && (Auth::user()->hasModule('suplier') || Auth::user()->hasModule('pembelian')), 403);
         abort_unless(PoSelisih::siapTerima(), 500, 'Tabel/kolom penerimaan dari PO belum ada. Jalankan: php artisan migrate');
     }
 

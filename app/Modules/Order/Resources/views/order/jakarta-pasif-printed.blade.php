@@ -58,7 +58,7 @@
     </div>
 
     <!-- Filter Kategori -->
-    <div class="flex items-center gap-2 bg-white rounded-3xl p-1 shadow border mb-8 w-fit">
+    <div class="flex flex-wrap items-center gap-2 bg-white rounded-3xl p-1 shadow border mb-8 w-fit max-w-full">
         <a href="{{ route('order.jakarta-pasif-printed', ['jenis' => $jenisAktif]) }}"
            class="px-6 py-3 rounded-3xl font-medium transition-all {{ !request('kategori') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
             Semua
@@ -159,7 +159,7 @@
                     </thead>
                     <tbody>
                         @foreach($rows as $item)
-                        <tr class="hover:bg-blue-50" data-id="{{ $item->id }}" data-nopl="{{ $item->no_pl }}" data-pengiriman="{{ $item->pengiriman }}">
+                        <tr class="hover:bg-blue-50" data-id="{{ $item->id }}" data-nopl="{{ $item->no_pl }}" data-pengiriman="{{ $item->pengiriman }}" data-kategori="{{ strtolower((string) $item->kategori_order) }}">
                             <td class="font-medium text-center">{{ $loop->iteration }}</td>
                             <td class="font-medium">{{ $item->no_pl ?? '-' }}</td>
                             <td class="text-left">{{ $item->nama_unit ?? '-' }}</td>
@@ -221,7 +221,7 @@
                             </td>
 
                             <td class="text-center">
-                                <div>{{ $item->pengiriman ?? '-' }}</div>
+                                <div>{{ (filled($item->pengiriman) && trim($item->pengiriman) !== '-') ? $item->pengiriman : 'Dikirim' }}</div>
                                 <div class="text-xs text-gray-500">{{ $item->service_pengiriman ?? '-' }}</div>
                             </td>
 
@@ -257,7 +257,7 @@
                                 </button>
 
                                     {{-- Tanda Terima Produk (A6) --}}
-                                    <a href="{{ route('order.realisasi-pasif.tanda-terima', $item->id) }}"
+                                    <a href="{{ route('order.realisasi-pasif.tanda-terima', ['id' => $item->id, 'jenis' => $jenisAktif]) }}"
                                     target="_blank"
                                     title="Cetak Tanda Terima Produk"
                                     class="text-emerald-600 hover:text-emerald-700">
@@ -337,7 +337,10 @@
             var sisa = 0;
             box.querySelectorAll('tr[data-id]').forEach(function (tr) {
                 var cell = tr.querySelector('.kat-cell');
-                var cocok = cell && cell.textContent.toLowerCase().indexOf(kat) !== -1;
+                // cocok bila isi kolom Kategori memuat kata kuncinya ATAU kategori yang tersimpan saat diproses sama
+                // (produk yang belum terdaftar di Master tetap masuk tab yang benar)
+                var cocok = (cell && cell.textContent.toLowerCase().indexOf(kat) !== -1)
+                    || (tr.dataset.kategori || '') === kat;
                 tr.classList.toggle('kat-hidden', !cocok);
                 tr.style.display = cocok ? '' : 'none';
                 if (cocok) sisa++;
@@ -384,19 +387,19 @@
 
         switch (type) {
             case "prising":
-                url = `{{ route('order.realisasi-pasif.print-pdf') }}?ids=${ids}&mark_printed=true`;
+                url = `{{ route('order.realisasi-pasif.print-pdf') }}?ids=${ids}&mark_printed=true&jenis={{ $jenisAktif }}`;
                 break;
             case "pemesanan":
-                url = `{{ route('order.realisasi-pasif.print-pemesanan') }}?ids=${ids}`;
+                url = `{{ route('order.realisasi-pasif.print-pemesanan') }}?ids=${ids}&jenis={{ $jenisAktif }}`;
                 break;
             case "qc":
-                url = `{{ route('order.realisasi-pasif.print-qc') }}?ids=${ids}`;
+                url = `{{ route('order.realisasi-pasif.print-qc') }}?ids=${ids}&jenis={{ $jenisAktif }}`;
                 break;
             case "packing":
-                url = `{{ route('order.realisasi-pasif.print-packing') }}?ids=${ids}`;
+                url = `{{ route('order.realisasi-pasif.print-packing') }}?ids=${ids}&jenis={{ $jenisAktif }}`;
                 break;
             case "ekspedisi":
-                url = `{{ route('order.realisasi-pasif.print-ekspedisi') }}?ids=${ids}`;
+                url = `{{ route('order.realisasi-pasif.print-ekspedisi') }}?ids=${ids}&jenis={{ $jenisAktif }}`;
                 break;
         }
 
@@ -423,7 +426,7 @@
         if (!currentButton) return;
         const row = currentButton.closest('tr');
         const id = row.dataset.id;
-        window.open(`/order/realisasi-pasif/picking-list/${id}`, '_blank');
+        window.open(`/order/realisasi-pasif/picking-list/${id}?jenis={{ $jenisAktif }}`, '_blank');
         closeModal();
         setTimeout(() => location.reload(), 1000);
     }
@@ -446,7 +449,7 @@
     // ==================== PRINT PICKING PASIF (aksi utama tabel) ====================
     function printPickingListPasif(btn, id, noPl) {
         // Buka picking list
-        window.open(`/order/jakarta-pasif/picking-list/${id}`, '_blank');
+        window.open(`/order/jakarta-pasif/picking-list/${id}?jenis={{ $jenisAktif }}`, '_blank');
 
         // Langsung ubah jadi ungu + icon PDF
         if (btn) {
@@ -459,7 +462,7 @@
         }
 
         // Mark di server
-        fetch(`/order/jakarta-pasif/mark-picking-printed/${id}`, {
+        fetch(`/order/jakarta-pasif/mark-picking-printed/${id}?jenis={{ $jenisAktif }}`, {
             method: 'POST',
             headers: {
                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content

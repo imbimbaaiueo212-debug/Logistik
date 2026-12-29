@@ -32,7 +32,28 @@ class SupplierProductController extends Controller
         // id Item per produk (untuk tombol Edit produk: koreksi nama/data)
         $itemIds = \App\Modules\Master\Models\Item::whereNotNull('product_id')->pluck('id', 'product_id')->all();
 
-        return view('master::supplier_product.index', compact('suppliers', 'products', 'catatan', 'daftar', 'filterId', 'itemIds'));
+        // Item yang belum disetujui admin (untuk lencana di daftar produk supplier)
+        $statusItem = \App\Modules\Master\Models\Item::persetujuanAktif()
+            ? \App\Modules\Master\Models\Item::whereNotNull('product_id')->where('persetujuan', '!=', 'disetujui')->pluck('persetujuan', 'product_id')->all()
+            : [];
+
+        // Urutan terbaru di atas: pakai id baris pivot (kapan produk ditambahkan ke supplier) bila ada, selain itu id produk
+        $urutan = [];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('product_supplier', 'id')) {
+            foreach (\DB::table('product_supplier')->get(['id', 'supplier_id', 'product_id']) as $r) {
+                $urutan[$r->supplier_id . '-' . $r->product_id] = $r->id;
+            }
+        }
+
+        // MOQ per produk per supplier (menu Item > MOQ)
+        $moq = [];
+        if (\App\Modules\Master\Models\ProductMoq::tersedia()) {
+            foreach (\DB::table('product_moq')->get(['supplier_id', 'product_id', 'moq']) as $m) {
+                $moq[$m->supplier_id . '-' . $m->product_id] = (int) $m->moq;
+            }
+        }
+
+        return view('master::supplier_product.index', compact('suppliers', 'products', 'catatan', 'daftar', 'filterId', 'itemIds', 'statusItem', 'urutan', 'moq'));
     }
 
     /**

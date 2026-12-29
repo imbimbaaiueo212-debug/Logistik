@@ -30,13 +30,15 @@ class ManualModulOrderController extends Controller
         // Filter mengikuti kolom tabel: ID Manual, ID Pesan, Nama Unit, Cabang, SKU/Label, Status Bayar,
         // Status biMBAShop, Status, Payment Channel, Order Date.
         if ($request->filled('manual_id')) {
-            // kolom "ID Manual" di tabel = MM-{id 5 digit}; boleh diketik "MM-00005", "00005" atau "5"
-            $angka = ltrim(preg_replace('/\D/', '', (string) $request->manual_id), '0');
-            if ($angka !== '') {
-                $query->where('id', (int) $angka);
-            } else {
-                $query->where('manual_id', 'like', '%' . trim($request->manual_id) . '%');
-            }
+            // kolom "ID Manual" = MM-20261210-0001 (sama dengan halaman Order Pasif); order lama tanpa itu tampil MM-{id 5 digit}
+            $t = trim((string) $request->manual_id);
+            $query->where(function ($w) use ($t) {
+                $w->where('manual_id', 'like', '%' . $t . '%');
+                $angka = ltrim(preg_replace('/\D/', '', $t), '0');
+                if ($angka !== '' && strlen($angka) <= 6 && preg_match('/^(MM-?)?\d+$/i', $t)) {
+                    $w->orWhere('id', (int) $angka);
+                }
+            });
         }
         if ($request->filled('order_id')) {
             $query->where('order_id', 'like', '%' . trim($request->order_id) . '%');
@@ -55,6 +57,11 @@ class ManualModulOrderController extends Controller
             // tabel menampilkan label + JKTP untuk order pasif (B1BJKTP); yang disimpan hanya label (B1B)
             $sku = preg_replace('/JKTP$/i', '', trim((string) $request->product_sku));
             $query->where('product_sku', 'like', '%' . $sku . '%');
+        }
+        if ($request->input('jenis_order') === 'pasif') {
+            $query->whereNotNull('jenis_pasif');
+        } elseif ($request->input('jenis_order') === 'aktif') {
+            $query->whereNull('jenis_pasif');
         }
         if ($request->filled('grup')) {
             $query->where('grup', $request->grup);
@@ -194,6 +201,38 @@ class ManualModulOrderController extends Controller
     }
 
     /** Tandai SKU/Label sudah dicopy. Hanya bisa menambah tanda; tanda tidak pernah dihapus/diubah. */
+    /**
+     * Isi / ganti ID Pesanan (biMBA Shop) satu order, TERMASUK yang sudah diproses (PL sudah keluar).
+     * Berlaku untuk semua baris dengan ID Manual yang sama, lalu disalurkan ke Rekap Aktual, Picking, QC, Packing.
+     */
+    public function simpanIdPesan(Request $request, $id)
+    {
+        $idShop = trim((string) $request->input('order_id'));
+        if ($idShop === '' || mb_strlen($idShop) > 100) {
+            return back()->with('error', 'ID Pesanan wajib diisi (maksimal 100 karakter).');
+        }
+
+        $order = ManualModulOrder::findOrFail($id);
+        $baris = $order->manual_id
+            ? ManualModulOrder::where('manual_id', $order->manual_id)->get()
+            : collect([$order]);
+
+        $dipakai = ManualModulOrder::where('order_id', $idShop)->whereNotIn('id', $baris->pluck('id'))->first();
+        if ($dipakai) {
+            return back()->with('error', 'ID Pesanan ' . e($idShop) . ' sudah dipakai order lain (' . e($dipakai->manual_id ?: ('MM-' . str_pad($dipakai->id, 5, '0', STR_PAD_LEFT))) . ').');
+        }
+
+        DB::transaction(function () use ($baris, $idShop) {
+            ManualModulOrder::whereIn('id', $baris->pluck('id'))->update([
+                'order_id' => $idShop,
+                'catatan'  => DB::raw("CONCAT(COALESCE(catatan,''), '\n[ID PESANAN DIISI] " . now()->format('d/m/Y H:i') . "')"),
+            ]);
+            \App\Modules\OrderManual\Services\PropagasiIdPesan::terapkan($baris->pluck('id')->all(), $idShop);
+        });
+
+        return back()->with('success', 'ID Pesanan <b>' . e($idShop) . '</b> disimpan untuk ' . $baris->count() . ' baris.');
+    }
+
     public function tandaiSkuDicopy($id)
     {
         if (! Schema::hasColumn('manual_modul_orders', 'sku_dicopy_at')) {
@@ -330,6 +369,7 @@ class ManualModulOrderController extends Controller
             'phone'                 => 'nullable|string|max:30',
             'catatan'               => 'nullable|string',
             'order_weight'          => 'nullable|numeric',
+            'jenis_order'           => 'required|in:pasif,aktif',
             'items'                 => 'required|array|min:1',
             'items.*.product_id'    => 'nullable|integer',
             'items.*.product_name'  => 'required|string|max:255',
@@ -337,6 +377,7 @@ class ManualModulOrderController extends Controller
             'items.*.qty'           => 'required|integer|min:1',
         ], [
             'customer_name.required'        => 'Customer / nama unit wajib diisi. Pilih dari dropdown Customer.',
+            'jenis_order.required'          => 'Pilih Jenis Order: Pasif atau Aktif.',
             'items.required'                => 'Minimal harus ada 1 item/SKU.',
             'items.*.product_name.required' => 'Nama produk wajib diisi.',
             'items.*.qty.required'          => 'Qty wajib diisi.',
@@ -428,6 +469,11 @@ class ManualModulOrderController extends Controller
     // Opsional: kalau ada kolom total, isi juga
     if (Schema::hasColumn('manual_modul_orders', 'total')) {
         $row['total'] = $hargaJual;
+    }
+
+    // Jenis order: Pasif ditandai seperti hasil Import Memo Pasif (SKU tampil ...JKTP, ikut pencocokan Shop)
+    if (Schema::hasColumn('manual_modul_orders', 'jenis_pasif')) {
+        $row['jenis_pasif'] = $request->input('jenis_order') === 'pasif' ? 'pasif' : null;
     }
 
     if (Schema::hasColumn('manual_modul_orders', 'product_id') && $product) {
@@ -617,6 +663,10 @@ public function manualUpdate(Request $request, $id)
         $data['total'] = $hargaJual;
     }
 
+    if ($request->filled('jenis_order') && Schema::hasColumn('manual_modul_orders', 'jenis_pasif')) {
+        $data['jenis_pasif'] = $request->input('jenis_order') === 'pasif' ? 'pasif' : null;
+    }
+
     // Resolve product
     if (!empty($data['product_sku']) || $request->filled('product_id')) {
         $product = null;
@@ -780,6 +830,12 @@ public function manualUpdate(Request $request, $id)
         $order = ManualModulOrder::find($id);
         if (!$order || $order->is_processed) continue;
 
+        // Order pasif wajib punya ID Pesan (nomor order Shop) sebelum PL diterbitkan
+        if ($order->jenis_pasif === 'pasif' && trim((string) $order->order_id) === '') {
+            $errors[] = 'Order ' . e((string) ($order->nama_unit ?? $order->id)) . ' (pasif) belum punya ID Pesan. Isi ID Pesan dulu.';
+            continue;
+        }
+
         $statusKirim  = $update['status_kirim'] ?? $order->status_kirim ?? 'Dikirim';
         $jasaKurir    = $update['jasa_kurir'] ?? $order->ekspedisi;
         $serviceKurir = $update['service_kurir'] ?? $order->service_pengiriman;
@@ -835,10 +891,15 @@ public function manualUpdate(Request $request, $id)
         }
 
         try {
-            DB::transaction(function () use (
+            $this->denganKunciPl(function () use (
                 $order, $now, $statusKirim, $jasaKurir, $serviceKurir,
                 $estimasiPrintPl, $estimasiPersiapan, $catatan, $kategoriOrder
             ) {
+                // 0. Cegah proses ganda (klik dua kali / dua orang bersamaan): baca ulang status dengan kunci baris
+                if ($order->newQuery()->whereKey($order->id)->lockForUpdate()->value('is_processed')) {
+                    throw new \RuntimeException('Order sudah diproses sebelumnya.');
+                }
+
                 // 1. Update order
                 $order->update([
                     'status_kirim'       => $statusKirim,
@@ -1015,5 +1076,22 @@ public function manualUpdate(Request $request, $id)
     return redirect()
         ->route('order-manual-modul.manual')
         ->with($successCount > 0 ? 'success' : 'error', $msg);
+}
+
+/**
+ * Jalankan proses PL di dalam transaksi dengan kunci global, supaya nomor PL (ambil terakhir + 1)
+ * tidak bisa kembar bila dua proses berjalan bersamaan. Bila cache tidak mendukung kunci, tetap berjalan tanpa kunci.
+ */
+private function denganKunciPl(\Closure $kerja)
+{
+    try {
+        $kunci = \Illuminate\Support\Facades\Cache::lock('no-pl-mm', 20);
+    } catch (\Throwable $e) {
+        return DB::transaction($kerja);
+    }
+
+    return $kunci->block(10, function () use ($kerja) {
+        return DB::transaction($kerja);
+    });
 }
 }

@@ -234,6 +234,12 @@
         Reset Password
     </a>
 
+    <!-- 2FA -->
+    <a href="{{ route('2fa.index') }}"
+       class="block w-full text-center bg-white/10 hover:bg-white/20 py-2 rounded-xl text-sm font-medium">
+        Keamanan 2FA
+    </a>
+
     <!-- LOGOUT -->
     <form action="{{ route('logout') }}" method="POST">
         @csrf

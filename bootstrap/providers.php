@@ -15,6 +15,7 @@ use App\Modules\Stok\Providers\StokServiceProvider;
 use App\Providers\AppServiceProvider;
 use App\Modules\Kalender\Providers\KalenderServiceProvider;
 use App\Modules\PengeluaranLogistik\Providers\PengeluaranLogistikServiceProvider;
+use App\Modules\Souvenir\Providers\SouvenirServiceProvider;
 
 return [
     AppServiceProvider::class,
@@ -34,5 +35,6 @@ return [
     KeuanganServiceProvider::class,
     KalenderServiceProvider::class,
     PengeluaranLogistikServiceProvider::class,
+    SouvenirServiceProvider::class,
 
 ];

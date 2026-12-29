@@ -540,10 +540,15 @@ class ManualSertifikatOrderController extends Controller
         }
 
         try {
-            DB::transaction(function () use (
+            $this->denganKunciPl(function () use (
                 $order, $now, $statusKirim, $jasaKurir, $serviceKurir,
                 $estimasiPrintPl, $estimasiPersiapan, $catatan
             ) {
+                // 0. Cegah proses ganda (klik dua kali / dua orang bersamaan): baca ulang status dengan kunci baris
+                if ($order->newQuery()->whereKey($order->id)->lockForUpdate()->value('is_processed')) {
+                    throw new \RuntimeException('Order sudah diproses sebelumnya.');
+                }
+
                 // 1. Update order
                 $order->update([
                     'status_kirim'       => $statusKirim,
@@ -725,4 +730,21 @@ class ManualSertifikatOrderController extends Controller
             ->route('order-manual-sertifikat.manual')
             ->with('success', 'Sync Sertifikat belum diaktifkan.');
     }
+
+/**
+ * Jalankan proses PL di dalam transaksi dengan kunci global, supaya nomor PL (ambil terakhir + 1)
+ * tidak bisa kembar bila dua proses berjalan bersamaan. Bila cache tidak mendukung kunci, tetap berjalan tanpa kunci.
+ */
+private function denganKunciPl(\Closure $kerja)
+{
+    try {
+        $kunci = \Illuminate\Support\Facades\Cache::lock('no-pl-ms', 20);
+    } catch (\Throwable $e) {
+        return DB::transaction($kerja);
+    }
+
+    return $kunci->block(10, function () use ($kerja) {
+        return DB::transaction($kerja);
+    });
+}
 }

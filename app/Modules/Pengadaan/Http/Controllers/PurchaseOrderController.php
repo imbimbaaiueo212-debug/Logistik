@@ -8,9 +8,12 @@ use App\Modules\Master\Models\Supplier;
 use App\Modules\Master\Models\Product;
 use App\Modules\Pengadaan\Models\PurchaseOrder;
 use App\Modules\Pengadaan\Models\PurchaseOrderItem;
+use App\Modules\Pengadaan\Models\Quotation;
 use App\Modules\Pengadaan\Services\PoSelisih;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use App\Modules\Pengadaan\Services\DokumenCetak;
 
 class PurchaseOrderController extends Controller
@@ -30,7 +33,11 @@ class PurchaseOrderController extends Controller
     {
         $pos = PurchaseOrder::with('supplier')->latest()->get();
         $terkunci = PoSelisih::terkunciIds($pos->pluck('id')->all());
-        return view('pengadaan::po.index', compact('pos', 'terkunci'));
+        $prSiap = Schema::hasColumn('quotations', 'token') && Schema::hasColumn('purchase_orders', 'quotation_id')
+            ? Quotation::siapJadiPo()->with('suppliers.supplier')->latest('id')->get()
+            : collect();
+
+        return view('pengadaan::po.index', compact('pos', 'terkunci', 'prSiap'));
     }
 
     public function create()
@@ -39,8 +46,74 @@ class PurchaseOrderController extends Controller
         return view('pengadaan::po.create', compact('suppliers'));
     }
 
+    /** Cari PR yang siap dijadikan PO dan cocokkan tokennya. */
+    private function prDenganToken($id, ?string $token, bool $kunci = false): ?Quotation
+    {
+        $q = Quotation::siapJadiPo()->whereKey($id);
+        if ($kunci) {
+            $q->lockForUpdate();
+        }
+        $pr = $q->first();
+        $token = strtoupper(trim((string) $token));
+
+        return $pr && $pr->token && hash_equals($pr->token, $token) ? $pr : null;
+    }
+
+    /** Daftar barang PR, hanya diberikan bila tokennya cocok. */
+    public function ambilPr(Request $request)
+    {
+        $pr = $this->prDenganToken($request->input('quotation_id'), $request->input('token'));
+        if (! $pr) {
+            return response()->json(['pesan' => 'No PR atau token tidak cocok.'], 422);
+        }
+
+        $pr->load(['items.product', 'suppliers.supplier', 'suppliers.items']);
+        $qs = $pr->suppliers->first();
+        $harga = $qs ? $qs->items->keyBy('product_id') : collect();
+
+        return response()->json([
+            'supplier' => $qs?->supplier?->nama_supplier ?? $qs?->supplier?->name ?? '-',
+            'baris' => $pr->items->map(function ($it) use ($harga) {
+                $h = (float) ($harga->get($it->product_id)->price ?? 0);
+
+                return ['produk' => $it->product->name ?? '-', 'qty' => (float) $it->qty, 'harga' => $h, 'subtotal' => $h * (float) $it->qty];
+            })->values(),
+        ]);
+    }
+
+    /** PO dari Purchase Request: isinya diambil dari PR di server, bukan dari isian form. */
+    private function simpanDariPr(Request $request)
+    {
+        abort_unless(Auth::check(), 403);
+        $quotationController = app(QuotationController::class);
+
+        $hasil = DB::transaction(function () use ($request, $quotationController) {
+            $pr = $this->prDenganToken($request->input('quotation_id'), $request->input('token'), true);
+            if (! $pr) {
+                return null;
+            }
+            $pr->load(['items', 'suppliers.items']);
+
+            return [$pr, $quotationController->buatPo($pr, $pr->suppliers->first()?->supplier_id)];
+        });
+
+        if (! $hasil) {
+            return redirect()->route('po.index')->with('error', 'No PR atau token tidak cocok, atau PR sudah dibuatkan PO.');
+        }
+
+        [$pr, $po] = $hasil;
+        $email = $quotationController->kirimEmailPo($pr, $po);
+
+        return redirect()->route('po.show', $po->id)
+            ->with('success', 'PO #' . $po->id . ' dibuat dari ' . $pr->number . '. ' . ($email['pesan'] ?? ''));
+    }
+
     public function store(Request $request)
     {
+        if ($request->filled('quotation_id')) {
+            return $this->simpanDariPr($request);
+        }
+
         $request->validate([
             'supplier_id' => 'required|exists:suppliers,id',
             'products'    => 'required|array|min:1',
@@ -144,7 +217,13 @@ class PurchaseOrderController extends Controller
         }
 
         // Karena migration sudah pakai cascadeOnDelete, items otomatis terhapus
+        $asalPr = $po->quotation_id ?? null;
         $po->delete();
+
+        // PO dari Purchase Request dihapus: PR-nya bisa dipakai lagi
+        if ($asalPr && ! PurchaseOrder::where('quotation_id', $asalPr)->exists()) {
+            Quotation::where('id', $asalPr)->where('status', 'created PO')->update(['status' => 'approved']);
+        }
 
         return redirect()->route('po.index')
                          ->with('success', 'Purchase Order berhasil dihapus');

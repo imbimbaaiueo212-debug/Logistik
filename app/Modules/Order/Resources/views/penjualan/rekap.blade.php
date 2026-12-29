@@ -3,11 +3,14 @@
 @section('title', 'Rekap Penjualan')
 
 @section('content')
+@php $perStokis = $perStokis ?? false; $nAwal = $perStokis ? 3 : 5; @endphp
 @include('partials.page-header', [
-    'title'     => 'Rekap Penjualan ' . $labelTotal,
+    'title'     => ($perStokis ? 'Rekap Penjualan per Stokis ' : 'Rekap Penjualan ') . $labelTotal,
     'subtitle'  => ! empty($arsip)
         ? 'Rekap tersimpan: angka dibekukan saat rekap dibuat, tidak berubah walau ada order baru.'
-        : 'Jumlah penjualan per produk untuk setiap bulan, diambil dari halaman Penjualan Jakarta dan Logistik. Atur filter (termasuk Dari Tanggal - Sampai Tanggal), lalu klik Rekap untuk menyimpannya ke Daftar Rekap.',
+        : ($perStokis
+            ? 'Jumlah penjualan per Stokis (Nama Unit) untuk setiap bulan, dari halaman Orderan Pusat Jakarta dan Logistik. Filter produk (kategori, jenis, SKU) ikut menyaring barang yang dibeli stokis.'
+            : 'Jumlah penjualan per produk untuk setiap bulan, diambil dari halaman Penjualan Jakarta dan Logistik. Atur filter (termasuk Dari Tanggal - Sampai Tanggal), lalu klik Rekap untuk menyimpannya ke Daftar Rekap.'),
     'back'      => route('penjualan.rekap.tahun'),
     'backLabel' => 'Daftar Rekap',
 ])
@@ -116,15 +119,18 @@
     </div>
     <div class="mt-3 flex flex-wrap items-center gap-3">
         <button class="bg-[#162749] text-white px-5 py-2 rounded-xl text-sm">Terapkan</button>
-        <a href="{{ route('penjualan.rekap') }}" class="text-sm text-gray-500">Reset</a>
-        <span class="text-xs text-gray-500">{{ count($baris) }} produk &middot; {{ $namaSumber }}</span>
+        <a href="{{ route($perStokis ? 'penjualan.rekap.stokis' : 'penjualan.rekap') }}" class="text-sm text-gray-500">Reset</a>
+        <span class="text-xs text-gray-500">{{ count($baris) }} {{ $perStokis ? 'stokis' : 'produk' }} &middot; {{ $namaSumber }}</span>
         <span class="ml-auto flex items-center gap-2">
+            @if(! $perStokis)
             <a href="{{ route('penjualan.rekap.pdf', request()->query()) }}" target="_blank" class="bg-[#E85D2A] text-white px-4 py-2 rounded-xl text-sm">Unduh PDF</a>
-            <a href="{{ route('penjualan.rekap.excel', request()->query()) }}" class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">Unduh Excel</a>
+            @endif
+            <a href="{{ route($perStokis ? 'penjualan.rekap.stokis.excel' : 'penjualan.rekap.excel', request()->query()) }}" class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">Unduh Excel</a>
         </span>
     </div>
 </form>
 
+@if(! $perStokis)
 <form method="POST" action="{{ route('penjualan.rekap.simpan') }}" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-wrap items-center gap-3">
     @csrf
     @foreach(request()->query() as $k => $v)
@@ -139,9 +145,13 @@
     <button class="bg-[#E85D2A] text-white px-6 py-2 rounded-xl text-sm font-semibold" onclick="return confirm('Buat rekap dari data yang tampil sekarang? Angkanya akan dibekukan.')">Rekap</button>
 </form>
 @endif
+@endif
 
 <div class="bg-white rounded-xl border border-gray-100 px-4 py-2 mb-2 text-[11px] text-gray-600 leading-relaxed">
     <b>Cara membaca angka:</b><br>
+    @if($perStokis)
+        <span class="text-gray-700"><b>Satu baris = satu Stokis</b> (Nama Unit; nama sama dari Jakarta dan Logistik digabung). Kolom <b>Order</b> = jumlah pesanan. Stokis dengan penjualan terbesar di atas.</span><br>
+    @endif
     <span class="text-green-700"><b>angka hijau</b> = jumlah terjual (qty order &times; Isi di Master Produk).</span><br>
     <span class="text-blue-700"><b>Rp</b> (biru, kecil di bawah qty) = nilai penjualan (qty &times; harga jual item order).</span><br>
     Kolom <b>Total</b> = total qty dengan Rp di bawahnya. Baris <b>Total</b> di bawah dihitung dari semua produk yang tampil.<br>
@@ -161,76 +171,146 @@
     @endif
 </div>
 
+<div class="flex items-center justify-end gap-2 mb-2 relative">
+    <span id="jmlKolRekap" class="text-[11px] text-gray-500"></span>
+    <button type="button" id="btnKolRekap" class="bg-white border border-gray-300 text-gray-700 px-3 py-1.5 rounded-xl text-sm hover:bg-gray-50">Kolom &#9662;</button>
+    <div id="panelKolRekap" class="hidden absolute right-0 top-full mt-1 z-50 w-64 bg-white border border-gray-300 rounded-xl shadow-lg p-3">
+        <div class="flex justify-between text-xs mb-2">
+            <button type="button" id="kolRekapSemua" class="text-blue-600 hover:underline">Tampilkan semua</button>
+            <button type="button" id="kolRekapTutup" class="text-gray-500 hover:underline">Tutup</button>
+        </div>
+        <div id="daftarKolRekap" class="space-y-1 text-sm max-h-72 overflow-y-auto"></div>
+    </div>
+</div>
+
 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-auto" style="max-height: 72vh;">
-    <table class="min-w-full text-xs">
+    <table class="min-w-full text-xs" id="tabelRekapPj" data-simpan="rekapKol:{{ $perStokis ? 'stokis' : 'produk' }}">
         <thead class="bg-gray-50 text-gray-600 sticky top-0 z-10">
             <tr>
-                <th class="px-2 py-2 text-left">No</th>
-                <th class="px-2 py-2 text-left">Label</th>
-                <th class="px-2 py-2 text-left">Nama Produk</th>
-                <th class="px-2 py-2 text-left">Kategori</th>
-                <th class="px-2 py-2 text-left">Jenis</th>
-                @foreach($kolBulan as $m) <th class="px-2 py-2 text-right">{{ $dari === $sampai ? $namaBulan[$m] : $bln[$m - 1] }}</th> @endforeach
-                <th class="px-2 py-2 text-right bg-gray-100">Total<br>Qty &amp; Rupiah</th>
-                <th class="px-2 py-2 text-right bg-gray-100">Rata-rata</th>
+                <th class="px-2 py-2 text-left" data-kol="no" data-nama="No">No</th>
+                @if($perStokis)
+                <th class="px-2 py-2 text-left" data-kol="label" data-nama="Stokis (Nama Unit)">Stokis (Nama Unit)</th>
+                <th class="px-2 py-2 text-left" data-kol="nama" data-nama="No Cab">No Cab</th>
+                @else
+                <th class="px-2 py-2 text-left" data-kol="label" data-nama="Label">Label</th>
+                <th class="px-2 py-2 text-left" data-kol="nama" data-nama="Nama Produk">Nama Produk</th>
+                <th class="px-2 py-2 text-left" data-kol="kategori" data-nama="Kategori">Kategori</th>
+                <th class="px-2 py-2 text-left" data-kol="jenis" data-nama="Jenis">Jenis</th>
+                @endif
+                @foreach($kolBulan as $m) <th class="px-2 py-2 text-right" data-kol="b{{ $m }}" data-nama="{{ $namaBulan[$m] }}">{{ $dari === $sampai ? $namaBulan[$m] : $bln[$m - 1] }}</th> @endforeach
+                <th class="px-2 py-2 text-right bg-gray-100" data-kol="total" data-nama="Total (Qty &amp; Rupiah)">Total<br>Qty &amp; Rupiah</th>
+                @if($perStokis)
+                <th class="px-2 py-2 text-right bg-gray-100" data-kol="order" data-nama="Jumlah Order">Order</th>
+                @else
+                <th class="px-2 py-2 text-right bg-gray-100" data-kol="rata" data-nama="Rata-rata">Rata-rata</th>
+                @endif
             </tr>
         </thead>
         <tbody>
         @forelse($baris as $i => $b)
             <tr class="border-t border-gray-100">
-                <td class="px-2 py-1.5">{{ $i + 1 }}</td>
-                <td class="px-2 py-1.5 whitespace-nowrap font-medium">{{ $b['label'] }}</td>
-                <td class="px-2 py-1.5">{{ $b['nama'] }}</td>
-                <td class="px-2 py-1.5 whitespace-nowrap">{{ $b['kategori'] ?: '-' }}</td>
-                <td class="px-2 py-1.5 whitespace-nowrap">{{ $b['jenis'] ?: '-' }}</td>
+                <td class="px-2 py-1.5" data-kol="no">{{ $i + 1 }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap font-medium" data-kol="label">{{ $b['label'] }}</td>
+                <td class="px-2 py-1.5" data-kol="nama">{{ $b['nama'] ?: ($perStokis ? '-' : '') }}</td>
+                @unless($perStokis)
+                <td class="px-2 py-1.5 whitespace-nowrap" data-kol="kategori">{{ $b['kategori'] ?: '-' }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap" data-kol="jenis">{{ $b['jenis'] ?: '-' }}</td>
+                @endunless
                 @foreach($kolBulan as $m)
-                    <td class="px-2 py-1.5 text-right whitespace-nowrap {{ ($b['bulan'][$m] ?? 0) ? '' : 'text-gray-300' }}">
+                    <td class="px-2 py-1.5 text-right whitespace-nowrap {{ ($b['bulan'][$m] ?? 0) ? '' : 'text-gray-300' }}" data-kol="b{{ $m }}">
                         {!! $fmtQ($b['bulan'][$m] ?? 0) !!}
                         @if(($b['bulan'][$m] ?? 0) && ($b['rp'][$m] ?? 0))
                             <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($b['rp'][$m]) }}</div>
                         @endif
                     </td>
                 @endforeach
-                <td class="px-2 py-1.5 text-right whitespace-nowrap font-semibold bg-gray-50">{!! $fmtQ($b['total']) !!}
+                <td class="px-2 py-1.5 text-right whitespace-nowrap font-semibold bg-gray-50" data-kol="total">{!! $fmtQ($b['total']) !!}
                     @if($b['nilai'])
                         <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($b['nilai']) }}</div>
                     @endif
                 </td>
-                <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50">{!! $b['rata'] ? '<span class="text-green-700 font-semibold">' . $fmtRata($b['rata']) . '</span>' : '-' !!}
+                @if($perStokis)
+                <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50" data-kol="order">{{ ($b['jml_order'] ?? 0) ? $ang($b['jml_order']) : '-' }}</td>
+                @else
+                <td class="px-2 py-1.5 text-right whitespace-nowrap bg-gray-50" data-kol="rata">{!! $b['rata'] ? '<span class="text-green-700 font-semibold">' . $fmtRata($b['rata']) . '</span>' : '-' !!}
                     @if($b['rata'])
                         <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($b['rp_rata']) }}</div>
                     @endif
                 </td>
+                @endif
             </tr>
         @empty
-            <tr><td colspan="{{ 7 + count($kolBulan) }}" class="px-3 py-8 text-center text-gray-400">Belum ada penjualan untuk {{ $labelTotal }}.</td></tr>
+            <tr><td colspan="{{ ($perStokis ? 5 : 7) + count($kolBulan) }}" class="px-3 py-8 text-center text-gray-400">Belum ada penjualan untuk {{ $labelTotal }}.</td></tr>
         @endforelse
         </tbody>
         @if(count($baris))
         <tfoot class="bg-gray-50 font-semibold sticky bottom-0">
             <tr class="border-t border-gray-300">
-                <td colspan="5" class="px-2 py-2 text-right">Total</td>
+                <td colspan="{{ $nAwal }}" id="ftLabelRekap" data-awal="{{ $perStokis ? 'no,label,nama' : 'no,label,nama,kategori,jenis' }}" class="px-2 py-2 text-right">Total</td>
                 @foreach($kolBulan as $m)
-                    <td class="px-2 py-2 text-right whitespace-nowrap">
+                    <td class="px-2 py-2 text-right whitespace-nowrap" data-kol="b{{ $m }}">
                         {!! $fmtQ($totalBulan[$m]) !!}
                         @if($totalBulan[$m])
                             <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($totalRp[$m]) }}</div>
                         @endif
                     </td>
                 @endforeach
-                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{!! $fmtQ(array_sum($totalBulan)) !!}
+                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100" data-kol="total">{!! $fmtQ(array_sum($totalBulan)) !!}
                     @if($totalNilai)
                         <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($totalNilai) }}</div>
                     @endif
                 </td>
-                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100">{!! $jumlahRata ? '<span class="text-green-700 font-semibold">' . $fmtRata($jumlahRata) . '</span>' : '-' !!}
+                @if($perStokis)
+                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100" data-kol="order">{{ $ang($totalOrder ?? 0) }}</td>
+                @else
+                <td class="px-2 py-2 text-right whitespace-nowrap bg-gray-100" data-kol="rata">{!! $jumlahRata ? '<span class="text-green-700 font-semibold">' . $fmtRata($jumlahRata) . '</span>' : '-' !!}
                     @if($jumlahRata)
                         <div class="text-[10px] font-normal text-blue-700">Rp {{ $ang($totalRpRata) }}</div>
                     @endif
                 </td>
+                @endif
             </tr>
         </tfoot>
         @endif
     </table>
 </div>
+<script>
+(function () {
+    const tabel = document.getElementById('tabelRekapPj');
+    if (!tabel) return;
+    const kunciSimpan = tabel.dataset.simpan;
+    const judul = Array.from(tabel.querySelectorAll('thead th[data-kol]'));
+    const daftar = document.getElementById('daftarKolRekap'), panel = document.getElementById('panelKolRekap'), jml = document.getElementById('jmlKolRekap');
+    const ft = document.getElementById('ftLabelRekap');
+    let sembunyi = [];
+    try { sembunyi = JSON.parse(localStorage.getItem(kunciSimpan) || '[]'); } catch (e) { sembunyi = []; }
+    if (!Array.isArray(sembunyi)) sembunyi = [];
+
+    function terapkan() {
+        tabel.querySelectorAll('[data-kol]').forEach(el => { el.style.display = sembunyi.includes(el.dataset.kol) ? 'none' : ''; });
+        if (ft) {
+            const awal = ft.dataset.awal.split(',').filter(k => !sembunyi.includes(k)).length;
+            if (awal === 0) { ft.style.display = 'none'; } else { ft.style.display = ''; ft.colSpan = awal; }
+        }
+        jml.textContent = sembunyi.length ? (judul.length - sembunyi.length) + ' dari ' + judul.length + ' kolom tampil' : '';
+        try { localStorage.setItem(kunciSimpan, JSON.stringify(sembunyi)); } catch (e) {}
+        daftar.querySelectorAll('input').forEach(c => { c.checked = !sembunyi.includes(c.value); });
+    }
+    judul.forEach(th => {
+        const l = document.createElement('label'); l.className = 'flex items-center gap-2 cursor-pointer';
+        const c = document.createElement('input'); c.type = 'checkbox'; c.value = th.dataset.kol; c.checked = true;
+        c.addEventListener('change', () => {
+            sembunyi = c.checked ? sembunyi.filter(k => k !== c.value) : sembunyi.concat([c.value]);
+            terapkan();
+        });
+        l.appendChild(c); l.appendChild(document.createTextNode(th.dataset.nama || th.textContent.trim()));
+        daftar.appendChild(l);
+    });
+    document.getElementById('btnKolRekap').addEventListener('click', e => { e.stopPropagation(); panel.classList.toggle('hidden'); });
+    document.getElementById('kolRekapTutup').addEventListener('click', () => panel.classList.add('hidden'));
+    document.getElementById('kolRekapSemua').addEventListener('click', () => { sembunyi = []; terapkan(); });
+    document.addEventListener('click', e => { if (!panel.contains(e.target)) panel.classList.add('hidden'); });
+    terapkan();
+})();
+</script>
 @endsection

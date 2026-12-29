@@ -216,8 +216,13 @@ class PenyesuaianHargaPdfParser
     private function bersihkanNama(string $segmen): ?string
     {
         $segmen = trim($segmen);
+        // Judul halaman huruf kapital di depan baris pertama halaman berikutnya (mis. "PENYESUAIAN HARGA ... TAS 51Kemeja ...")
+        $segmen = trim((string) preg_replace('/^Rp\.?\s*/iu', '', $segmen));
+        $segmen = trim((string) preg_replace('/^[A-Z&\s.,\-]{10,}\s(?=\d{1,3}\s*[A-Za-z])/u', '', $segmen));
         do {
             $sebelum = $segmen;
+            // "Rp" sisa dari kolom harga sebelumnya (mis. "Rp 2Kaos Dewasa M": nomor menempel ke nama)
+            $segmen = preg_replace('/^Rp\.?\s*/iu', '', $segmen);
             $segmen = preg_replace('/^[+\-]?\d{1,3}(?:[.,]\d{1,2})?\s*%\s*/u', '', $segmen);   // 23,96%
             $segmen = preg_replace('/^[+\-]?\d{1,3}[.,]\d{1,2}\s+(?=[A-Za-z])/u', '', $segmen); // 23,96 (tanpa %)
             $segmen = preg_replace('/^\d{1,3}[.)]?\s*(?=[A-Za-z])/u', '', $segmen);                // nomor urut
@@ -321,11 +326,17 @@ class PenyesuaianHargaPdfParser
         ];
     }
 
-    private function keAngka(string $s): int
+    /** "2.319,85" -> 2319.85 ; "2.158" -> 2158 (desimal dipertahankan, maksimal 2 digit). */
+    private function keAngka(string $s)
     {
-        $s = preg_replace('/,\d{1,2}$/', '', $s);   // buang desimal ",00"
+        $desimal = 0.0;
+        if (preg_match('/,(\d{1,2})$/', $s, $d)) {
+            $desimal = (float) ('0.' . $d[1]);
+            $s = preg_replace('/,\d{1,2}$/', '', $s);
+        }
+        $bulat = (int) preg_replace('/[^\d]/', '', $s);
 
-        return (int) preg_replace('/[^\d]/', '', $s);
+        return $desimal > 0 ? round($bulat + $desimal, 2) : $bulat;
     }
 
     // ------------------------------------------------------------------
@@ -488,11 +499,11 @@ class PenyesuaianHargaPdfParser
     }
 
     /** Sel -> harga rupiah bulat (>= 500), atau null bila bukan harga (kosong, teks, persen). */
-    private function selKeHarga($c): ?int
+    private function selKeHarga($c)
     {
         if (is_int($c) || is_float($c)) {
             // 0,2396 / 23,96 dsb. adalah persen, bukan harga
-            return $c >= 500 ? (int) round($c) : null;
+            return $c >= 500 ? round((float) $c, 2) : null;
         }
         if (! is_string($c)) {
             return null;

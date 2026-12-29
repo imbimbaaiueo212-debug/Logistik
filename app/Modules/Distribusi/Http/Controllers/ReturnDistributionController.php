@@ -64,79 +64,66 @@ class ReturnDistributionController extends Controller
             ->with('success', 'Return dibuat');
     }
 
-   public function approve($id)
-{
-    $return = ReturnDistribution::with('items')->findOrFail($id);
+    public function approve($id, \App\Modules\Stok\Services\StockService $stok)
+    {
+        try {
+            DB::transaction(function () use ($id, $stok) {
 
-    if ($return->status != 'pending') {
-        return back()->with('error', 'Sudah diproses');
+                $return = ReturnDistribution::with('items')->lockForUpdate()->findOrFail($id);
+
+                if ($return->status != 'pending') {
+                    throw new \Exception('Sudah diproses');
+                }
+
+                $gudangReject = null;
+
+                foreach ($return->items as $item) {
+
+                    // item dengan alasan = barang rusak/reject -> ke gudang reject + daftar Reject Management
+                    if (!empty($item->reason)) {
+                        $gudangReject = $gudangReject ?: $stok->rejectWarehouse();
+
+                        $stok->move(
+                            $item->product_id,
+                            $gudangReject->id,
+                            $item->qty,
+                            \App\Modules\Stok\Enums\StockMovementType::RETURN,
+                            'return_distribution',
+                            $return->id,
+                            $item->reason
+                        );
+
+                        \App\Modules\Stok\Models\RejectItem::create([
+                            'product_id' => $item->product_id,
+                            'warehouse_id' => $return->warehouse_id,   // gudang asal (tujuan bila di-repair)
+                            'qty' => $item->qty,
+                            'reason' => $item->reason,
+                            'status' => 'pending',
+                        ]);
+                    } else {
+                        // barang bagus -> kembali ke stok gudang
+                        $stok->move(
+                            $item->product_id,
+                            $return->warehouse_id,
+                            $item->qty,
+                            \App\Modules\Stok\Enums\StockMovementType::RETURN,
+                            'return_distribution',
+                            $return->id
+                        );
+                    }
+                }
+
+                $return->update([
+                    'status' => 'approved',
+                    'approved_at' => now()
+                ]);
+            });
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Return disetujui');
     }
-
-    DB::transaction(function () use ($return) {
-
-        // 🔥 AMBIL / BUAT GUDANG REJECT (ANTI ERROR)
-        $rejectWarehouse = Warehouse::whereRaw('LOWER(code) = ?', ['reject'])->first();
-
-        if (!$rejectWarehouse) {
-            $rejectWarehouse = Warehouse::create([
-                'name' => 'Gudang Reject',
-                'code' => 'REJECT',
-                'city' => 'Jakarta'
-            ]);
-        }
-
-        foreach ($return->items as $item) {
-
-            // =========================
-            // 🔥 CEK REJECT ATAU TIDAK
-            // =========================
-            $isReject = !empty($item->reason);
-
-            $warehouseId = $isReject
-                ? $rejectWarehouse->id
-                : $return->warehouse_id;
-
-            // =========================
-            // 🔥 STOCK UPDATE
-            // =========================
-            $stock = Stock::firstOrCreate(
-                [
-                    'warehouse_id' => $warehouseId,
-                    'product_id' => $item->product_id
-                ],
-                ['qty' => 0]
-            );
-
-            $before = $stock->qty;
-
-            $stock->qty += $item->qty;
-            $stock->save();
-
-            $after = $stock->qty;
-
-            // =========================
-            // 🔥 STOCK MOVEMENT
-            // =========================
-            StockMovement::create([
-                'product_id' => $item->product_id,
-                'warehouse_id' => $warehouseId,
-                'qty' => $item->qty,
-                'type' => 'IN',
-                'reference_id' => $return->id,
-                'reference_type' => 'return_distribution',
-                'stock_before' => $before,
-                'stock_after' => $after
-            ]);
-        }
-
-        $return->update([
-            'status' => 'approved',
-            'approved_at' => now()
-        ]);
-    });
-
-    return back()->with('success', 'Return disetujui');
-}
 
     public function edit($id)
 {
@@ -147,7 +134,7 @@ class ReturnDistributionController extends Controller
     }
 
     $distributions = Distribution::all();
-    $warehouses = Warehouse::all();
+    $warehouses = Warehouse::operasional()->get();
 
     return view('distribusi::return_distribution.edit', compact('return','distributions','warehouses'));
 }

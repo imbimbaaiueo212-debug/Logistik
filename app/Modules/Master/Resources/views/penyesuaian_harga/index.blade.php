@@ -1,10 +1,10 @@
 @extends('layouts.panel')
 
-@section('title', 'Penyesuaian Harga ' . ($modeJual ? 'Jual' : 'Beli'))
+@section('title', 'Quotation ' . ($modeJual ? 'Jual' : 'Beli'))
 
 @section('content')
 @include('partials.page-header', [
-    'title'    => $modeJual ? 'Penyesuaian Harga Jual' : 'Penyesuaian Harga Beli',
+    'title'    => $modeJual ? 'Quotation Jual' : 'Quotation Beli',
     'subtitle' => $modeJual
         ? 'Perubahan harga jual mengikuti perubahan harga beli dari percetakan. Klik salah satu untuk melihat harga jual lama, baru, dan persentase kenaikannya.'
         : 'Daftar perubahan harga dari percetakan. Klik tanggal berlaku untuk melihat perbandingan harga dan data perubahannya.',
@@ -78,7 +78,7 @@
                     <td class="px-4 py-3 text-gray-500">{{ $batches->firstItem() + $loop->index }}</td>
                     <td class="px-4 py-3">
                         <a href="{{ route($modeJual ? 'penyesuaian-harga-jual.show' : 'penyesuaian-harga.show', $b->id) }}" class="font-semibold text-[#162749] hover:text-[#E85D2A]">
-                            {{ strtoupper($b->namaTampil()) }}
+                            {{ strtoupper($b->judulPendek()) }}
                         </a>
                         <div class="text-[11px] text-gray-400">Perubahan ke-{{ $urutBatch[$b->id] ?? '-' }} tahun {{ $tgl->format('Y') }}</div>
                     </td>
@@ -88,7 +88,22 @@
                     <td class="px-4 py-3">{{ $b->nomor_surat ?: '-' }}</td>
                     <td class="px-4 py-3">{{ $b->tanggal_surat?->format('d/m/Y') ?? '-' }}</td>
                     <td class="px-4 py-3 text-right font-semibold">{{ $b->rows_count }}</td>
-                    <td class="px-4 py-3"><span class="inline-block px-2 py-0.5 rounded-full text-xs {{ $statusBadge[$b->status][1] ?? '' }}">{{ $statusBadge[$b->status][0] ?? $b->status }}</span></td>
+                    @php
+                        $tglBeli = $b->tanggal_acc_beli ?? $b->acc_beli_at;
+                        $tglJual = $b->tanggal_acc_jual ?? $b->published_at;
+                        $fmtAcc  = fn ($t) => $t ? \Carbon\Carbon::parse($t)->format('d/m/Y') : '';
+                    @endphp
+                    <td class="px-4 py-3 whitespace-nowrap">
+                        @php
+                            // hanya status tahap halaman ini: daftar Beli = Beli, daftar Jual = Jual
+                            $st  = $b->statusTahap($modeJual ? 'jual' : 'beli');
+                            $tgl = $modeJual ? $tglJual : $tglBeli;
+                        @endphp
+                        <span class="inline-block px-2 py-0.5 rounded-full text-xs {{ $st['warna'] }}">{{ $st['label'] }} {{ $st['kode'] === 'acc' ? $fmtAcc($tgl) : '' }}</span>
+                        @if(! $modeJual && $st['kode'] === 'acc' && $b->rows_acc_count < $b->rows_count)
+                            <div class="text-[11px] text-amber-700 mt-0.5">{{ $b->rows_acc_count }} dari {{ $b->rows_count }} item</div>
+                        @endif
+                    </td>
                     <td class="px-4 py-3 text-gray-600">{{ $b->published_at?->format('d/m/Y') ?? '-' }}</td>
                 </tr>
             @empty

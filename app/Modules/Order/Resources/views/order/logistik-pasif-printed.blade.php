@@ -122,7 +122,7 @@
                                     <td class="wrap">{{ $item->nama_unit ?? '-' }}</td>
                                     <td class="wrap text-sm">{{ $item->nama_barang ?? '-' }}<x-hold-barang :row="$item" /></td>
                                     <td class="text-center">
-                                        <div>{{ $item->pengiriman ?? '-' }}</div>
+                                        <div>{{ (filled($item->pengiriman) && trim($item->pengiriman) !== '-') ? $item->pengiriman : 'Dikirim' }}</div>
                                         <div class="text-xs text-gray-500">{{ $item->service_pengiriman ?? '-' }}</div>
                                     </td>
                                     <td class="wrap text-xs">

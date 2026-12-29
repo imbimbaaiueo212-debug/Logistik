@@ -642,7 +642,9 @@ public function syncJktFromBimbashop()
             $firstItem->billing_last_name,
             $firstItem->item_name
                 ?? $casdana?->customer
-                ?? '-'
+                ?? '-',
+            $firstItem->billing_first_name,
+            $firstItem->billing_email ?? null
         );
 
         // =====================================================
@@ -669,9 +671,7 @@ public function syncJktFromBimbashop()
             $firstItem->ship_total ?? 0
         );
 
-        $statusKirim = $ongkir > 0
-            ? 'Dikirim'
-            : 'Diambil';
+        $statusKirim = \App\Modules\Order\Support\ShippingMethod::statusKirim($ongkir, $firstItem->shipping_method ?? null);
 
         // =====================================================
         // DATA HEADER
@@ -1056,6 +1056,23 @@ public function bulkActionJakartaAktif(Request $request)
         }
 
         // ==================================================
+        // KUNCI BARIS + TRANSAKSI PER ORDER
+        // Dua klik / dua orang pada order yang sama jadi berurutan; yang kedua
+        // melihat hasil yang pertama (sudah diproses / Rekap sudah ada) lalu dilewati.
+        // Status processed, Rekap, dan Picking disimpan satu paket: gagal di tengah = batal semua.
+        // ==================================================
+        DB::beginTransaction();
+
+        $terkunci = JakartaAktif::whereKey($id)->lockForUpdate()->first();
+
+        if (!$terkunci || ($route === 'order.jakarta-aktif' && $terkunci->is_processed)) {
+            DB::rollBack();
+            continue;
+        }
+
+        $jakarta = $terkunci;
+
+        // ==================================================
         // DATA UPDATE
         // ==================================================
         $statusKirim = $update['status_kirim']
@@ -1131,6 +1148,7 @@ public function bulkActionJakartaAktif(Request $request)
             ->get();
 
         if ($allItems->isEmpty()) {
+            DB::rollBack();
             continue;
         }
 
@@ -1245,6 +1263,16 @@ public function bulkActionJakartaAktif(Request $request)
                     $jakarta->billing_last_name,
                     $jakarta->nama_unit
                 );
+
+            // Bila pencarian unit gagal dan yang keluar hanya Billing Company (mis. "biMBA AIUEO"), pakai Nama Unit
+            // yang sudah tersimpan di Jakarta Aktif (hasil pencarian lewat First Name / hasil edit manual).
+            if (
+                trim((string) $jakarta->nama_unit) !== ''
+                && trim((string) $jakarta->nama_unit) !== '-'
+                && trim((string) $namaUnit) === trim((string) $jakarta->billing_company)
+            ) {
+                $namaUnit = trim((string) $jakarta->nama_unit);
+            }
 
             // ==================================================
             // NAMA STOKIS
@@ -1415,6 +1443,7 @@ $realisasi = RealisasiAktif::create([
         // ======================================================
         // HITUNG ORDER BERHASIL DIPROSES
         // ======================================================
+        DB::commit();
         $successCount++;
     }
 

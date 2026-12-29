@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('title', 'Edit Stok Masuk')
 
@@ -23,12 +23,20 @@
                 @foreach($gr->items as $index => $item)
                 <tr>
                     <td>{{ $item->product->name }}</td>
-                    <td>{{ $item->qty }}</td>
+                    <td>{{ $item->qty_received }}</td>
                     <td>
                         <input type="number" 
                                name="items[{{ $index }}][qty]" 
-                               value="{{ $item->qty }}"
+                               value="{{ $item->qty_received }}"
                                class="border p-1">
+
+                        <input type="hidden"
+                               name="items[{{ $index }}][product_id]"
+                               value="{{ $item->product_id }}">
+
+                        <input type="hidden"
+                               name="items[{{ $index }}][price]"
+                               value="{{ $item->price }}">
 
                         <input type="hidden" 
                                name="items[{{ $index }}][id]" 

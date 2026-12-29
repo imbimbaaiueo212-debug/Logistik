@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('title', 'Buat Return Distribusi')
 
@@ -24,7 +24,7 @@
 
 <!-- Gudang -->
 <select name="warehouse_id" class="border p-2 rounded w-full mb-4">
-    @foreach(\App\Modules\Master\Models\Warehouse::all() as $w)
+    @foreach(\App\Modules\Master\Models\Warehouse::operasional()->get() as $w)
         <option value="{{ $w->id }}">{{ $w->name }}</option>
     @endforeach
 </select>

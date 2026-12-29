@@ -11,6 +11,8 @@ use App\Modules\Stok\Http\Controllers\StockMovementController;
 use App\Modules\Stok\Http\Controllers\StockOpnameController;
 use App\Modules\Stok\Http\Controllers\TransferController;
 
+Route::middleware('auth')->group(function () {
+
 // ====================== STOCK ======================
 Route::get('/stock', [StockController::class, 'index'])->name('stock.index');
 
@@ -44,3 +46,5 @@ Route::resource('reject', RejectController::class);
 Route::post('/reject/{id}/return', [RejectController::class, 'return'])->name('reject.return');
 Route::post('/reject/{id}/scrap', [RejectController::class, 'scrap'])->name('reject.scrap');
 Route::post('/reject/{id}/repair', [RejectController::class, 'repair'])->name('reject.repair');
+
+}); // /auth

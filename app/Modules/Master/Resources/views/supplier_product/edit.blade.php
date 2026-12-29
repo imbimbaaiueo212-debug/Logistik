@@ -36,7 +36,7 @@
     @if($belumAdaHarga)
         {{-- Produk baru: belum ada harga. Harga diajukan lewat Input Manual Perubahan Harga, bukan diketik di sini. --}}
         <div class="rounded-xl bg-amber-50 border border-amber-200 text-amber-900 p-4 mb-6 text-sm">
-            <b>Produk ini belum punya harga.</b> Produk otomatis masuk ke Penyesuaian Harga (Input Manual Perubahan Harga) untuk supplier ini.
+            <b>Produk ini belum punya harga.</b> Produk otomatis masuk ke Quotation (Input Manual Perubahan Harga) untuk supplier ini.
             Harga diisi di sana, lalu ACC Beli dan ACC Jual; setelah itu harganya muncul di sini.
         </div>
         <a href="{{ route('supplier-product.index', ['supplier' => $supplier->id]) }}"

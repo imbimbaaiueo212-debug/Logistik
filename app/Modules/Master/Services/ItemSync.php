@@ -24,6 +24,9 @@ class ItemSync
         foreach (self::KOLOM as $k) {
             $produk->{$k} = $item->{$k};
         }
+        if (Item::ukuranAktif()) {
+            $produk->ukuran = $item->ukuran;
+        }
         // data biMBA: Isi pada produk/Rekap (dasar harga paket & publish) = Isi Jual; Satuan Jual ikut
         $produk->isi = $item->isi_jual ?: $item->isi;
         $produk->satuan_jual = $item->satuan_jual;

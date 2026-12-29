@@ -9,7 +9,7 @@
             'first_name' => 'First Name', 'last_name' => 'Last Name (NIM)', 'roles' => 'Roles (pisahkan dengan koma)',
             'billing_first_name' => 'Billing First Name', 'billing_last_name' => 'Billing Last Name (No Cab)',
             'billing_email' => 'Billing Email', 'billing_phone' => 'Billing Phone', 'billing_address_1' => 'Billing Address',
-            'billing_city' => 'Billing City', 'shipping_first_name' => 'Shipping First Name', 'shipping_last_name' => 'Shipping Last Name',
+            'billing_city' => 'Billing City', 'shipping_first_name' => 'Shipping First Name', 'shipping_last_name' => 'Shipping Last Name', 'shipping_address_1' => 'Shipping Address',
         ];
         $kelasInput = 'mt-1 w-full rounded-xl border border-navy-950/15 bg-white px-3 py-2 text-sm text-navy-950 focus:outline-none focus:ring-2 focus:ring-navy-700/30';
     @endphp
@@ -33,9 +33,9 @@
         <div class="bg-white rounded-2xl shadow-card p-5 sm:p-6">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 @foreach ($kolom as $k)
-                    <div class="{{ in_array($k, ['roles', 'billing_address_1']) ? 'sm:col-span-2' : '' }}">
+                    <div class="{{ in_array($k, ['roles', 'billing_address_1', 'shipping_address_1']) ? 'sm:col-span-2' : '' }}">
                         <label for="f_{{ $k }}" class="block text-xs font-medium text-navy-950/60">{{ $label[$k] ?? $k }}</label>
-                        <input id="f_{{ $k }}" type="text" name="{{ $k }}" value="{{ old($k, $user->{$k}) }}" class="{{ $kelasInput }}">
+                        @include('master::user-export._field', ['k' => $k, 'nilai' => old($k, $user->{$k}), 'opsi' => $opsi, 'kelasInput' => $kelasInput])
                     </div>
                 @endforeach
             </div>
@@ -45,4 +45,5 @@
             <a href="{{ route('user.export', ['search' => $user->ID]) }}" class="text-sm text-navy-950/60 hover:text-rust-600">Batal</a>
         </div>
     </form>
+@include('master::user-export._select2')
 @endsection

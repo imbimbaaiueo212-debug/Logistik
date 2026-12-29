@@ -98,6 +98,16 @@
             border-radius: 9999px;
         }
         ::-webkit-scrollbar-thumb:hover { background-color: rgba(15,27,51,0.32); }
+
+        /* ===== Responsif: halaman tidak boleh melebar di HP/tablet ===== */
+        html, body { max-width: 100%; overflow-x: clip; }
+        #page-content { min-width: 0; }
+        .tabel-geser { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+        .tabel-geser > table { min-width: max-content; }
+        @media (max-width: 1023.98px) {
+            #page-content img, #page-content video, #page-content canvas { max-width: 100%; }
+            #page-content input, #page-content select, #page-content textarea { max-width: 100%; }
+        }
     </style>
 
     @stack('styles')
@@ -152,6 +162,67 @@
 
             window.addEventListener('pageshow', finishLoader);
         })();
+    </script>
+
+    @auth
+        @include('partials.sync-banner')
+    @endauth
+
+    {{-- Penyelamat responsif: di layar sempit, tabel lebar dibuat bisa digeser, baris tombol/tab turun baris, elemen berlebar tetap dibatasi. Layar lebar tidak disentuh. --}}
+    <script>
+    (function () {
+        var root = document.getElementById('page-content');
+        if (!root) return;
+        var SEMPIT = 1023;
+        function sempit() { return window.innerWidth <= SEMPIT; }
+
+        function bungkusTabel() {
+            root.querySelectorAll('table').forEach(function (t) {
+                if (t.closest('.tabel-geser') || t.closest('.tanpa-geser') || !t.parentElement) return;
+                var lebarWadah = t.parentElement.clientWidth;
+                if (!lebarWadah || t.offsetWidth <= lebarWadah + 1) return;      // muat: biarkan
+                var p = t.parentElement, bisaGeser = false;
+                while (p && p !== root) {                                         // sudah ada pembungkus yang bisa menggulir?
+                    var o = getComputedStyle(p).overflowX;
+                    if (o === 'auto' || o === 'scroll') { bisaGeser = true; break; }
+                    p = p.parentElement;
+                }
+                if (bisaGeser) return;
+                var w = document.createElement('div');
+                w.className = 'tabel-geser';
+                t.parentNode.insertBefore(w, t);
+                w.appendChild(t);
+            });
+        }
+
+        function turunBaris() {
+            root.querySelectorAll('[class*="flex"]').forEach(function (el) {
+                if (el.closest('table') || el.closest('.tabel-geser')) return;
+                var cs = getComputedStyle(el);
+                if (cs.display !== 'flex' || cs.flexWrap !== 'nowrap' || cs.flexDirection.indexOf('row') !== 0) return;
+                if (cs.overflowX !== 'visible') return;
+                if (el.scrollWidth > el.clientWidth + 1) el.style.flexWrap = 'wrap';
+            });
+        }
+
+        function batasiLebar() {
+            var maks = root.clientWidth;
+            if (!maks) return;
+            root.querySelectorAll('[class*="w-["], [class*="min-w-"], [style*="width"]').forEach(function (el) {
+                if (el.closest('table') || el.closest('.tabel-geser')) return;
+                if (el.getBoundingClientRect().width > maks + 1) { el.style.maxWidth = '100%'; el.style.minWidth = '0'; }
+            });
+        }
+
+        function jalan() { if (!sempit()) return; try { turunBaris(); bungkusTabel(); batasiLebar(); } catch (e) {} }
+
+        var t;
+        function tunda() { clearTimeout(t); t = setTimeout(jalan, 150); }
+        document.addEventListener('DOMContentLoaded', jalan);
+        window.addEventListener('load', function () { jalan(); setTimeout(jalan, 800); setTimeout(jalan, 2500); });
+        window.addEventListener('resize', tunda);
+        window.addEventListener('orientationchange', tunda);
+    })();
     </script>
 
     @stack('scripts')

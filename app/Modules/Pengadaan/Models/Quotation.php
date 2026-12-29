@@ -13,13 +13,61 @@ class Quotation extends Model
         'number', 
         'date', 
         'status', 
-        'total'
+        'total',
+        'token'
     ];
 
     protected $casts = [
         'date'  => 'date',
         'total' => 'decimal:2',
     ];
+
+    // ==================== NOMOR, TOKEN, PEMILIHAN UNTUK PO ====================
+
+    /** Nomor PR: PR + tanggal (yymmdd) + urutan hari itu, mis. PR261217-01. */
+    public static function nomorBerikutnya(bool $kunci = false): string
+    {
+        $awalan = 'PR' . now()->format('ymd') . '-';
+        $q = static::where('number', 'like', $awalan . '%');
+        if ($kunci) {
+            $q->lockForUpdate();
+        }
+        $terakhir = (int) $q->pluck('number')->map(fn ($n) => (int) substr($n, strlen($awalan)))->max();
+
+        return $awalan . str_pad((string) ($terakhir + 1), 2, '0', STR_PAD_LEFT);
+    }
+
+    /** 6 karakter acak, tanpa huruf/angka yang mirip (0 O 1 I). */
+    public static function tokenBaru(): string
+    {
+        $huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $token = '';
+        for ($i = 0; $i < 6; $i++) {
+            $token .= $huruf[random_int(0, strlen($huruf) - 1)];
+        }
+
+        return $token;
+    }
+
+    /** PR yang sudah disetujui tetapi belum punya token (mis. disetujui sebelum fitur ini ada). */
+    public function pastikanToken(): ?string
+    {
+        if ($this->status === 'approved' && ! $this->token
+            && \Illuminate\Support\Facades\Schema::hasColumn('quotations', 'token')) {
+            $this->update(['token' => static::tokenBaru()]);
+        }
+
+        return $this->token;
+    }
+
+    /** Sudah disetujui dan belum dijadikan PO. */
+    public function scopeSiapJadiPo($q)
+    {
+        return $q->where('status', 'approved')->whereNotIn(
+            'id',
+            PurchaseOrder::whereNotNull('quotation_id')->select('quotation_id')
+        );
+    }
 
     // ==================== RELATIONSHIPS ====================
 

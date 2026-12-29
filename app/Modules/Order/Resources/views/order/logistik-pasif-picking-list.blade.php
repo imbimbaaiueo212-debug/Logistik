@@ -178,7 +178,7 @@
                         Estimasi: <strong>{{ $item->tgl_estimasi ? \Carbon\Carbon::parse($item->tgl_estimasi)->format('d/m/Y') : '-'}}</strong><br>
                         <strong>{{ $item->nama_unit ?? '-' }}</strong><br>
                         <strong>{{ $jakarta_aktif->kirim ?? '-' }}</strong><br>
-                        <strong>{{ $item->pengiriman ?? '-' }} | {{ $item->service_pengiriman ?? '-' }}</strong> {{ $data->count() }} | {{ $data->sum('item_qty') ?? $data->sum('qty') ?? $data->count() }}
+                        <strong>{{ (filled($item->pengiriman) && trim($item->pengiriman) !== '-') ? $item->pengiriman : 'Dikirim' }} | {{ $item->service_pengiriman ?? '-' }}</strong> {{ $data->count() }} | {{ $data->sum('item_qty') ?? $data->sum('qty') ?? $data->count() }}
                     </td>
 
                     <td style="text-align:center; vertical-align:top; width:20%;">

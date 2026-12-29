@@ -30,12 +30,9 @@ trait SinkronBertahap
             $sync = app(CasdanaStatusSync::class);
 
             if ($langkah === 'status') {
-                $ids   = $sync->idDibayar();
-                $total = $ids->count();
-                $ubah  = $sync->naikkan($ids->slice($offset, 1000)->values()->all());
-                $next  = $offset + 1000;
-
-                return response()->json(['ok' => true, 'selesai' => $next >= $total, 'offset' => $next, 'total' => $total, 'diubah' => $ubah]);
+                // Langkah ini sudah tidak mengubah apa pun (naikkan() selalu 0). Dulu tetap memuat SEMUA invoice Kasdana
+                // sukses lalu mengulang per 1.000 baris: puluhan permintaan berat tanpa hasil. Sekarang langsung selesai.
+                return response()->json(['ok' => true, 'selesai' => true, 'offset' => 0, 'total' => 0, 'diubah' => 0]);
             }
 
             if ($langkah === 'batal') {

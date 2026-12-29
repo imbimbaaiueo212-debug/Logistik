@@ -99,6 +99,72 @@ private function findProductBySku(string $sku, string $itemName = '')
  * Jika satu no_cab punya beberapa baris (mis. "Kreo Larangan Joglo" dan
  * "English Kreo Larangan Joglo"), pilih yang namanya TANPA "English".
  */
+/**
+ * Cari unit lewat data akun biMBA Shop (user_export_bimba_shop) bila nama / No Cab di order tidak memadai.
+ * Urutan: email order -> (bila tidak ada) nama akun yang cocok TEPAT SATU akun.
+ * No Cab diambil dari Billing Last Name akun (angka), atau angka di akhir Billing First Name akun.
+ */
+private function unitDariAkunShop($email, $namaAkun)
+{
+    static $cache = [];
+
+    $email    = strtolower(trim((string) $email));
+    $namaAkun = trim((string) $namaAkun);
+    $kunci    = $email . '|' . $namaAkun;
+
+    if (array_key_exists($kunci, $cache)) {
+        return $cache[$kunci];
+    }
+
+    $hasil = null;
+
+    try {
+        $baris = collect();
+
+        if ($email !== '') {
+            $baris = \Illuminate\Support\Facades\DB::table('user_export_bimba_shop')
+                ->where(function ($q) use ($email) {
+                    $q->whereRaw('LOWER(user_email) = ?', [$email])->orWhereRaw('LOWER(billing_email) = ?', [$email]);
+                })
+                ->limit(5)->get(['billing_last_name', 'billing_first_name']);
+        }
+
+        if ($baris->isEmpty() && $namaAkun !== '' && ! is_numeric($namaAkun)) {
+            $cocok = \Illuminate\Support\Facades\DB::table('user_export_bimba_shop')
+                ->where(function ($q) use ($namaAkun) {
+                    $q->where('last_name', $namaAkun)->orWhere('user_login', $namaAkun);
+                })
+                ->limit(2)->get(['billing_last_name', 'billing_first_name']);
+
+            if ($cocok->count() === 1) {
+                $baris = $cocok;
+            }
+        }
+
+        foreach ($baris as $b) {
+            $kandidat = [];
+            $bl = trim((string) $b->billing_last_name);
+            if ($bl !== '' && ctype_digit($bl)) {
+                $kandidat[] = $bl;
+            }
+            if (preg_match('/(\d+)\s*$/', trim((string) $b->billing_first_name), $mm)) {
+                $kandidat[] = $mm[1];
+            }
+            foreach ($kandidat as $noCab) {
+                $unit = $this->unitKemitraanByNoCab($noCab);
+                if ($unit && trim((string) $unit->bimba_aiueo_unit) !== '') {
+                    $hasil = $unit;
+                    break 2;
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+        $hasil = null;
+    }
+
+    return $cache[$kunci] = $hasil;
+}
+
 private function unitKemitraanByNoCab($noCab)
 {
     $noCab = trim((string) $noCab);
@@ -186,7 +252,7 @@ private function statusBayarTanpaCasdana($paymentMethod): string
     };
 }
 
-private function resolveNamaUnit($billingCompany, $billingLastName, $defaultNamaUnit = null)
+private function resolveNamaUnit($billingCompany, $billingLastName, $defaultNamaUnit = null, $billingFirstName = null, $billingEmail = null)
 {
     $billingCompany  = trim($billingCompany ?? '');
 
@@ -213,6 +279,40 @@ private function resolveNamaUnit($billingCompany, $billingLastName, $defaultNama
         if ($unit) {
             return trim($unit->bimba_aiueo_unit);
         }
+    }
+
+    // =====================================================
+    // PRIORITAS 1b : No Cab di akhir First Name
+    // Akun mitra (mis. last name "N0106" = No Induk Mitra yang memegang beberapa unit) memakai First Name
+    // "Sindangsari 5327": angka di akhirnya adalah No Cab unit yang sebenarnya.
+    // Dicoba hanya bila pencarian lewat last name tidak menemukan unit.
+    // =====================================================
+    $billingFirstName = trim((string) $billingFirstName);
+    if ($billingFirstName !== '' && preg_match('/(\d+(?:\.\d+)?)\s*$/', $billingFirstName, $mm)) {
+        $unit = $this->unitKemitraanByNoCab($mm[1]);
+
+        // Pengaman: bila last name bukan angka (kode mitra seperti N0106), No Induk Mitra unit WAJIB memuat kode itu.
+        // Akun lain (mis. nama orang / "Admin") tidak akan salah cocok ke unit hanya karena angka di akhir namanya.
+        if ($unit && ! is_numeric($billingLastName)
+            && ($billingLastName === ''
+                || trim((string) $unit->no_induk_mitra) === ''
+                || stripos((string) $unit->no_induk_mitra, $billingLastName) === false)) {
+            $unit = null;
+        }
+
+        if ($unit && trim((string) $unit->bimba_aiueo_unit) !== '') {
+            return trim($unit->bimba_aiueo_unit);
+        }
+    }
+
+    // =====================================================
+    // PRIORITAS 1c : AKUN biMBA Shop
+    // Pada sebagian order, Billing Last / First Name berisi nama akun (mis. "Batagede"), sedangkan No Cab
+    // tersimpan di data akun (Billing Last = 4372). Dicari lewat email order, atau nama akun bila hanya cocok 1 akun.
+    // =====================================================
+    $unit = $this->unitDariAkunShop($billingEmail, $billingLastName);
+    if ($unit && trim((string) $unit->bimba_aiueo_unit) !== '') {
+        return trim($unit->bimba_aiueo_unit);
     }
 
     // =====================================================

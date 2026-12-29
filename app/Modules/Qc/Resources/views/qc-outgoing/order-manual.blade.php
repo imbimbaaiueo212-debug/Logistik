@@ -45,7 +45,7 @@
 
         <div class="flex items-center gap-2">
             {{-- Filter Kategori --}}
-            <div class="flex items-center gap-2 bg-white rounded-3xl p-1 shadow border">
+            <div class="flex flex-wrap items-center gap-2 bg-white rounded-3xl p-1 shadow border max-w-full">
                 <a href="{{ route('qc-outgoing.index') }}"
                class="px-5 py-2.5  rounded-xl hover:border-blue-500 text-gray-700 hover:text-blue-700 transition">
                 Kembali

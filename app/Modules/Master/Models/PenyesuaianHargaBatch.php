@@ -141,6 +141,12 @@ class PenyesuaianHargaBatch extends Model
         return 'Perubahan Harga ' . ($this->berlaku_mulai ?? $this->created_at)->translatedFormat('F Y');
     }
 
+    /** Judul untuk tampilan: tanpa tambahan "- Dokumen awal ... | Berlaku mulai ..." (data tersimpan tidak diubah). */
+    public function judulPendek(): string
+    {
+        return trim(preg_split('/\s*\|\s*|\s+[-–—]\s*Dokumen\b/iu', $this->namaTampil())[0]);
+    }
+
     public function isMenunggu(): bool
     {
         return $this->status === self::MENUNGGU;
@@ -156,6 +162,34 @@ class PenyesuaianHargaBatch extends Model
     public function isBelumFinal(): bool
     {
         return in_array($this->status, [self::MENUNGGU, self::MENUNGGU_JUAL], true);
+    }
+
+    /**
+     * Status per tahap ('beli' | 'jual'), dibaca dari keputusan per produk. Beli dan Jual berdiri sendiri,
+     * jadi penolakan di Jual tidak membuat halaman Beli terbaca "Ditolak" (dan sebaliknya).
+     * @return array{kode: string, label: string, warna: string}  kode: acc | ditolak | menunggu
+     */
+    public function statusTahap(string $tahap): array
+    {
+        $jual = $tahap === 'jual';
+        $nama = $jual ? 'Jual' : 'Beli';
+
+        $acc = $jual
+            ? $this->rows()->whereNotNull('diterapkan_pada')->exists()
+            : $this->rows()->where(fn ($q) => $q->whereNotNull('disetujui_beli_pada')
+                ->orWhere(fn ($x) => $x->whereNotNull('diterapkan_pada')->whereNotNull('harga_beli_sebelum')))->exists();
+
+        if ($acc) {
+            return ['kode' => 'acc', 'label' => "\u{2713} ACC {$nama}", 'warna' => 'bg-green-100 text-green-800'];
+        }
+        if ($this->status === self::DITOLAK
+            || $this->rows()->whereNotNull($jual ? 'ditolak_jual_pada' : 'ditolak_beli_pada')->exists()) {
+            return ['kode' => 'ditolak', 'label' => "\u{2717} {$nama} ditolak", 'warna' => 'bg-red-100 text-red-800'];
+        }
+
+        return $jual
+            ? ['kode' => 'menunggu', 'label' => 'Menunggu ACC Jual', 'warna' => 'bg-blue-100 text-blue-800']
+            : ['kode' => 'menunggu', 'label' => 'Menunggu ACC Beli', 'warna' => 'bg-amber-100 text-amber-800'];
     }
 
     public function labelStatus(): string

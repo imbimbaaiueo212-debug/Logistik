@@ -348,6 +348,11 @@ public function bulkActionManual(Request $request)
                 $namaStokis,
                 &$successCount
             ) {
+                // Kunci baris: klik ganda / dua orang bersamaan tidak boleh memproses order yang sama dua kali
+                if ($order->newQuery()->whereKey($order->id)->lockForUpdate()->value('is_processed')) {
+                    return;
+                }
+
                 // =================================================
                 // 1. UPDATE MANUAL ORDER
                 //    payment_date TIDAK diubah jika masih null

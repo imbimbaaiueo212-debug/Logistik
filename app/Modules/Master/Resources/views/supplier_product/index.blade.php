@@ -8,7 +8,7 @@
 
     @if(session('success'))
         <div class="mb-4 p-3 bg-green-100 text-green-700 rounded-lg">
-            {!! session('success') !!}
+            {!! \App\Support\HtmlAman::bersih(session('success')) !!}
         </div>
     @endif
 
@@ -35,7 +35,7 @@
             @endif
         </div>
         @if($supTerpilih)
-            <p class="text-xs text-gray-500 mb-3">Produk sudah ada di Master? Pilih dari daftar di bawah. Belum ada? Klik <b>Buat Produk Baru</b>: produk dibuat tanpa harga. Produk baru otomatis masuk ke Penyesuaian Harga (Input Manual Perubahan Harga) untuk supplier ini; harganya diisi di sana, lalu ACC Beli dan ACC Jual.</p>
+            <p class="text-xs text-gray-500 mb-3">Produk sudah ada di Master? Pilih dari daftar di bawah. Belum ada? Klik <b>Buat Produk Baru</b>: produk dibuat tanpa harga. Produk baru otomatis masuk ke Quotation (Input Manual Perubahan Harga) untuk supplier ini; harganya diisi di sana, lalu ACC Beli dan ACC Jual.</p>
         @endif
 
         <form action="{{ route('supplier-product.store') }}" method="POST">
@@ -66,7 +66,7 @@
 
                 <div class="md:col-span-4">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Produk</label>
-                    <select name="product_id" autocomplete="off"
+                    <select name="product_id" autocomplete="off" id="pilih-produk"
                             class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-blue-500"
                             required onchange="isiHarga(this)">
                         <option value="">-- Pilih Produk --</option>
@@ -81,7 +81,7 @@
 
                 @if($supTerpilih)
                 <div class="md:col-span-3 flex items-end">
-                    <p class="text-xs text-gray-500">Tanpa harga: harga beli mengikuti Master Produk dan baru ada setelah Penyesuaian Harga di-ACC.</p>
+                    <p class="text-xs text-gray-500">Tanpa harga: harga beli mengikuti Master Produk dan baru ada setelah Quotation di-ACC.</p>
                 </div>
                 @else
                 <div class="md:col-span-3">
@@ -126,30 +126,41 @@
             </div>
 
             @if ($supplier->products->isNotEmpty())
-                <table class="w-full border border-gray-200">
+                <div class="flex items-center gap-3 flex-wrap px-4 py-3 border-x border-gray-200 bg-white">
+                    <input type="search" autocomplete="off" placeholder="Cari produk di supplier ini (nama atau catatan)..."
+                           class="cari-produk-supplier w-full md:w-96 border border-gray-300 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-blue-500"
+                           data-tabel="tabel-supplier-{{ $supplier->id }}">
+                    <span class="text-xs text-gray-500" id="jml-tabel-supplier-{{ $supplier->id }}">{{ $supplier->products->count() }} produk</span>
+                </div>
+                <table class="w-full border border-gray-200" id="tabel-supplier-{{ $supplier->id }}">
                     <thead class="bg-gray-50">
                         <tr>
                             <th class="p-3 text-left border-b">No</th>
                             <th class="p-3 text-left border-b">Nama Produk</th>
+                            <th class="p-3 text-right border-b" title="Minimum Order Quantity (diatur di Data Item)">MOQ</th>
                             <th class="p-3 text-right border-b">Harga</th>
                             <th class="p-3 text-center border-b w-40">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach ($supplier->products as $index => $product)
-                            <tr class="border-t hover:bg-gray-50">
-                                <td class="p-3">{{ $index + 1 }}</td>
+                        @foreach ($supplier->products->sortByDesc(fn ($pr) => $urutan[$supplier->id . '-' . $pr->id] ?? $pr->id)->values() as $index => $product)
+                            <tr class="border-t hover:bg-gray-50 baris-produk" data-cari="{{ mb_strtolower(($product->name ?? $product->nama_produk ?? '') . ' ' . ($product->label ?? '') . ' ' . ($product->sku ?? '') . ' ' . ($catatan[$supplier->id . '-' . $product->id] ?? '')) }}">
+                                <td class="p-3 no-urut">{{ $index + 1 }}</td>
                                 <td class="p-3">
                                     {{ $product->name ?? $product->nama_produk ?? 'Produk #' . $product->id }}
+                                    @if(($statusItem[$product->id] ?? null) === 'menunggu')
+                                        <span class="ml-1 inline-block text-[11px] bg-yellow-100 text-yellow-800 border border-yellow-300 rounded px-1.5 py-0.5">Menunggu persetujuan</span>
+                                    @endif
                                     @if(!empty($catatan[$supplier->id . '-' . $product->id]))
                                         <span class="block text-[11px] text-orange-600">Catatan: {{ $catatan[$supplier->id . '-' . $product->id] }}</span>
                                     @endif
                                 </td>
+                                <td class="p-3 text-right text-gray-700">{{ ! empty($moq[$supplier->id . '-' . $product->id]) ? number_format($moq[$supplier->id . '-' . $product->id], 0, ',', '.') : '-' }}</td>
                                 <td class="p-3 text-right font-medium">
                                     @php $khusus = (float) ($product->pivot->price ?? 0) > 0; @endphp
                                     @if(!$khusus && (float) $product->harga_beli <= 0)
                                         <span class="text-gray-400">Belum ada harga</span>
-                                        <span class="block text-[11px] font-normal text-gray-400">masuk Penyesuaian Harga</span>
+                                        <span class="block text-[11px] font-normal text-gray-400">masuk Quotation</span>
                                     @else
                                         Rp {{ number_format($khusus ? $product->pivot->price : (float) $product->harga_beli, 0, ',', '.') }}
                                         <span class="block text-[11px] font-normal {{ $khusus ? 'text-orange-600' : 'text-gray-400' }}">{{ $khusus ? 'harga khusus supplier' : 'ikut harga produk' }}</span>
@@ -162,7 +173,7 @@
                                             Edit
                                         </a>
                                     @endif
-                                    {{-- harga tidak diubah di sini: perubahan harga lewat Penyesuaian Harga Beli dan Jual --}}
+                                    {{-- harga tidak diubah di sini: perubahan harga lewat Quotation Beli dan Jual --}}
 
                                     <!-- Hapus -->
                                     <form action="{{ route('supplier-product.destroy', [$supplier->id, $product->id]) }}" 
@@ -195,6 +206,20 @@
 </div>
 
 <script>
+document.addEventListener('input', function (e) {
+    var k = e.target; if (!k.classList || !k.classList.contains('cari-produk-supplier')) return;
+    var tabel = document.getElementById(k.dataset.tabel); if (!tabel) return;
+    var kata = k.value.toLowerCase().trim().split(/\s+/).filter(Boolean), n = 0;
+    tabel.querySelectorAll('tbody tr.baris-produk').forEach(function (tr) {
+        var teks = tr.dataset.cari || '';
+        var cocok = kata.every(function (w) { return teks.indexOf(w) !== -1; });
+        tr.style.display = cocok ? '' : 'none';
+        if (cocok) { n++; var no = tr.querySelector('.no-urut'); if (no) no.textContent = n; }
+    });
+    var info = document.getElementById('jml-' + k.dataset.tabel);
+    var total = tabel.querySelectorAll('tbody tr.baris-produk').length;
+    if (info) info.textContent = kata.length ? (n + ' dari ' + total + ' produk' + (n === 0 ? ' — tidak ditemukan' : '')) : (total + ' produk');
+});
 function isiHarga(sel) {
     const o = sel.options[sel.selectedIndex];
     const h = parseFloat(o && o.dataset ? o.dataset.harga : 0) || 0;
@@ -202,5 +227,36 @@ function isiHarga(sel) {
     el.textContent = h > 0 ? 'Harga beli produk: Rp ' + h.toLocaleString('id-ID') : '';
 }
 </script>
+
+@push('styles')
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<style>
+    .select2-container { width: 100% !important; }
+    .select2-container .select2-selection--single { height: 42px; border: 1px solid #d1d5db; border-radius: 0.5rem; background: #fff; }
+    .select2-container--default .select2-selection--single .select2-selection__rendered { line-height: 40px; font-size: 0.875rem; padding-left: 16px; padding-right: 36px; }
+    .select2-container--default .select2-selection--single .select2-selection__arrow { height: 40px; }
+    .select2-dropdown { border-radius: 0.5rem !important; border: 1px solid #e5e7eb !important; font-size: 0.875rem; }
+    .select2-container--default .select2-results__option--highlighted[aria-selected] { background: #162749; }
+</style>
+@endpush
+
+@push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.6.0/dist/jquery.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script>
+(function () {
+    var $ = window.jQuery;
+    var el = document.getElementById('pilih-produk');
+    if (!$ || !$.fn.select2 || !el) { return; }   // Select2 gagal dimuat: tetap dropdown biasa
+    $(el).select2({ width: '100%', placeholder: '-- Pilih Produk --', language: {
+        noResults: function () { return 'Produk tidak ditemukan'; },
+        searching: function () { return 'Mencari...'; }
+    } }).on('select2:select select2:clear', function () { isiHarga(el); });
+    $(document).on('select2:open', function () {
+        var c = document.querySelector('.select2-container--open .select2-search__field'); if (c) { c.focus(); }
+    });
+})();
+</script>
+@endpush
 
 @endsection

@@ -14,7 +14,7 @@
     $inp = 'border border-gray-300 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#E85D2A]/40';
     $x   = fn ($v) => rtrim(rtrim(number_format((float) $v, 4, ',', '.'), '0'), ',');
     $rp  = fn ($v) => $v === null ? '-' : 'Rp ' . number_format((float) $v, 0, ',', '.');
-    $jenisLabel = ['tercatat' => ['Rumus baru (tercatat)', 'bg-emerald-100 text-emerald-800'], 'simpan' => ['Rumus disimpan', 'bg-blue-100 text-blue-800'], 'terapkan' => ['Diterapkan ke produk', 'bg-green-100 text-green-800']];
+    $jenisLabel = ['tercatat' => ['Rumus baru (tercatat)', 'bg-emerald-100 text-emerald-800'], 'simpan' => ['Rumus disimpan', 'bg-blue-100 text-blue-800'], 'terapkan' => ['Diterapkan ke produk', 'bg-green-100 text-green-800'], 'batal_beli' => ['ACC Beli dibatalkan', 'bg-red-100 text-red-800'], 'batal_jual' => ['ACC Jual dibatalkan', 'bg-red-100 text-red-800']];
 @endphp
 
 <form method="GET" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-wrap items-end gap-3">
@@ -48,7 +48,7 @@
         <div class="text-xs mt-2 text-amber-800">Contoh Modul Baca 1A: Rp {{ number_format($contoh, 0, ',', '.') }} &times; {{ $x($lamaM) }}
             = Rp {{ number_format($contoh * $lamaM, 2, ',', '.') }}
             &rarr; <b>Rp {{ number_format($bulatContoh($contoh * $lamaM, 1000), 0, ',', '.') }}</b> per satuan.
-            Produk yang belum diterapkan lewat Penyesuaian Harga masih memakai rumus ini.</div>
+            Produk yang belum diterapkan lewat Quotation masih memakai rumus ini.</div>
     </div>
     <div class="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl px-4 py-3 text-sm">
         <div class="font-bold mb-1">Rumus baru (terakhir disimpan)</div>
@@ -59,7 +59,7 @@
                 = Rp {{ number_format($contoh * $nb, 2, ',', '.') }}
                 &rarr; <b>Rp {{ number_format($bulatContoh($contoh * $nb, $st) + (int) $baruLog->harga_tambahan, 0, ',', '.') }}</b> per satuan
                 (rumus 2024: Rp {{ number_format($bulatContoh($contoh * $lamaM, 1000), 0, ',', '.') }}).
-                Berlaku untuk produk yang diterapkan lewat Penyesuaian Harga{{ $baruLog->batch?->no_ra ? ' (' . $baruLog->batch->no_ra . ')' : '' }}.</div>
+                Berlaku untuk produk yang diterapkan lewat Quotation{{ $baruLog->batch?->no_ra ? ' (' . $baruLog->batch->no_ra . ')' : '' }}.</div>
         @else
             <span class="text-emerald-800">Belum ada rumus baru yang disimpan.</span>
         @endif

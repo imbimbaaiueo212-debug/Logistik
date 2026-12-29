@@ -1,6 +1,6 @@
 @extends('layouts.panel')
 
-@section('title', 'Manual Pemesanan Modul')
+@section('title', 'Order Manual')
 
 @push('styles')
 <style>
@@ -40,8 +40,8 @@
     {{-- ============ HEADER ============ --}}
     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div class="min-w-0">
-            <h1 class="text-2xl sm:text-[28px] leading-tight font-bold text-navy-950">Manual Pemesanan Modul</h1>
-            <p class="mt-1 text-sm text-navy-950/55">Kelola data pemesanan modul secara manual</p>
+            <h1 class="text-2xl sm:text-[28px] leading-tight font-bold text-navy-950">Order Manual</h1>
+            <p class="mt-1 text-sm text-navy-950/55">Kelola order Pasif dan Aktif, termasuk hasil Import Order Pasif</p>
         </div>
 
         <div class="flex gap-3 flex-wrap">
@@ -96,7 +96,7 @@
         <form method="GET" id="filterForm" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
             <div>
                 <label class="block text-xs font-medium text-navy-950/60 mb-1.5">ID Manual</label>
-                <input type="text" name="manual_id" value="{{ request('manual_id') }}" class="filter-input" placeholder="MM-00005">
+                <input type="text" name="manual_id" value="{{ request('manual_id') }}" class="filter-input" placeholder="MM-20261210-0001">
             </div>
             <div>
                 <label class="block text-xs font-medium text-navy-950/60 mb-1.5">ID Pesan</label>
@@ -130,6 +130,14 @@
             <div>
                 <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Order Date: sampai</label>
                 <input type="date" name="end_date" value="{{ request('end_date') }}" class="filter-input">
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Jenis Order</label>
+                <select name="jenis_order" onchange="this.form.submit()" class="filter-input">
+                    <option value="">Semua</option>
+                    <option value="pasif" @selected(request('jenis_order') === 'pasif')>Pasif</option>
+                    <option value="aktif" @selected(request('jenis_order') === 'aktif')>Aktif</option>
+                </select>
             </div>
             <div>
                 <label class="block text-xs font-medium text-navy-950/60 mb-1.5">Tampilkan</label>
@@ -190,9 +198,20 @@
                     @endphp
                     <tr class="{{ $isProcessed ? 'processed-row' : '' }}">
                         <td class="sticky-col font-semibold text-navy-950">
-                            MM-{{ str_pad($order->id, 5, '0', STR_PAD_LEFT) }}
+                            {{ $order->manual_id ?: 'MM-' . str_pad($order->id, 5, '0', STR_PAD_LEFT) }}
                         </td>
-                        <td class="font-semibold text-rust-600">{{ $order->order_id ?? '-' }}</td>
+                        <td class="font-semibold text-rust-600">
+                            @if(trim((string) $order->order_id) !== '')
+                                {{ $order->order_id }}
+                            @else
+                                <form action="{{ route('order-manual-modul.manual.id-pesan', $order->id) }}" method="POST" class="flex items-center gap-1" title="Isi ID Pesanan biMBA Shop (bisa juga setelah PL keluar)">
+                                    @csrf
+                                    <input type="text" name="order_id" placeholder="ID Shop" maxlength="100" class="border border-navy-950/15 rounded-lg px-2 py-1 text-xs w-24 font-normal text-navy-950">
+                                    <button class="text-[11px] px-2 py-1 rounded-lg bg-navy-700 text-white font-semibold">Simpan</button>
+                                </form>
+                            @endif
+                            <span class="block mt-0.5 text-[10px] font-semibold {{ !empty($order->jenis_pasif) ? 'text-amber-700' : 'text-emerald-700' }}">{{ !empty($order->jenis_pasif) ? 'PASIF' : 'AKTIF' }}</span>
+                        </td>
                         <td class="font-semibold text-navy-950">
                             <div class="flex flex-col gap-0.5">
                                 <span class="cell-clip" title="{{ $namaUnit }}">{{ $namaUnit }}</span>

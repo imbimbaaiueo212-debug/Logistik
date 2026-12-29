@@ -1,8 +1,15 @@
 @extends('layouts.panel')
 
-@section('title', 'Rekap Produk')
+@section('title', 'Rekap Produk Master')
 
 @section('content')
+<style>
+    /* pembatas antar kolom dan antar baris di Rekap Produk Master supaya tulisan tidak menyatu */
+    #tabelRekap th, #tabelRekap td { border: 1px solid #d1d5db; padding: 6px 10px; vertical-align: middle; }
+    #tabelRekap tbody tr:nth-child(even) td:not([class*="bg-"]) { background: #f9fafb; }
+    #tabelRekap thead th { border-color: #9ca3af; }
+    #tabelRekap td.border-l-2, #tabelRekap th.border-l-2 { border-left: 2px solid #6b7280; }
+</style>
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
 <div class="bg-white rounded-2xl shadow p-6">
     @if(session('success'))
@@ -13,8 +20,11 @@
     @endif
 
     <div class="flex justify-between mb-6 items-center">
-        <div><h3 class="text-xl font-semibold">Rekap Produk</h3><p class="text-sm text-gray-500">Hanya untuk dilihat. Data produk diubah di menu Item, harga lewat Penyesuaian Harga.</p></div>
+        <div><h3 class="text-xl font-semibold">Rekap Produk Master</h3><p class="text-sm text-gray-500">Hanya untuk dilihat. Data produk diubah di menu Item, harga lewat Quotation.</p></div>
         <div class="flex gap-2">
+            @if(auth()->user() && auth()->user()->isAdmin())
+            <a href="{{ route('products.duplikat') }}" class="bg-amber-500 text-white px-4 py-2 rounded hover:bg-amber-600">Cek Duplikat</a>
+            @endif
             <a href="{{ route('products.export') }}" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">Export</a>
         </div>
     </div>
@@ -120,9 +130,9 @@
                     <th rowspan="2" class="{{ $pol }} text-center">Label</th>
                     <th rowspan="2" class="{{ $pol }} text-center">SKU</th>
                     <th rowspan="2" class="{{ $pol }} text-left">Nama Produk</th>
-                    <th colspan="5" class="{{ $g }} bg-sky-300 text-sky-950">NILAI HARGA (Supplier)</th>
-                    <th colspan="4" class="{{ $g }} bg-emerald-300 text-emerald-950">NILAI HARGA (biMBA Logistik)</th>
-                    <th colspan="3" class="{{ $g }} bg-amber-300 text-amber-950">biMBA Shop</th>
+                    <th colspan="4" class="{{ $g }} bg-sky-300 text-sky-950">NILAI HARGA BELI(Supplier)</th>
+                    <th colspan="2" class="{{ $g }} bg-emerald-300 text-emerald-950">NILAI HARGA JUAL(biMBA Logistik)</th>
+                    <th colspan="4" class="{{ $g }} bg-amber-300 text-amber-950">NILAI HARGA JUAL(biMBA Shop)</th>
                     <th rowspan="2" class="{{ $pol }} text-center border-l-2 border-gray-500">Role</th>
                     <th rowspan="2" class="{{ $pol }} text-left">Keterangan (rumus)</th>
                     <th rowspan="2" class="{{ $pol }} text-left">Supplier</th>
@@ -133,14 +143,12 @@
                     <th class="{{ $hh }} bg-sky-100 text-right" style="top:36px">Harga</th>
                     <th class="{{ $hh }} bg-sky-100 text-center" style="top:36px">Isi</th>
                     <th class="{{ $hh }} bg-sky-100 text-center" style="top:36px">Satuan</th>
-                    <th class="{{ $hh }} bg-sky-100 text-center" style="top:36px">Tgl Rilis</th>
-                    <th class="{{ $hh }} bg-emerald-100 text-right border-l-2 border-gray-500" style="top:36px">Berat</th>
-                    <th class="{{ $hh }} bg-emerald-100 text-right" style="top:36px">Harga</th>
+                                        <th class="{{ $hh }} bg-emerald-100 text-right border-l-2 border-gray-500" style="top:36px">Harga</th>
                     <th class="{{ $hh }} bg-emerald-100 text-right" style="top:36px">Rounded</th>
-                    <th class="{{ $hh }} bg-emerald-100 text-center" style="top:36px">Satuan Jual</th>
-                    <th class="{{ $hh }} bg-amber-100 text-right border-l-2 border-gray-500" style="top:36px">Harga Jual</th>
+                    <th class="{{ $hh }} bg-amber-100 text-right border-l-2 border-gray-500" style="top:36px">Berat</th>
+                    <th class="{{ $hh }} bg-amber-100 text-right" style="top:36px">Harga Jual</th>
                     <th class="{{ $hh }} bg-amber-100 text-center" style="top:36px">Isi</th>
-                    <th class="{{ $hh }} bg-amber-100 text-center" style="top:36px">Tgl Rilis</th>
+                    <th class="{{ $hh }} bg-amber-100 text-center" style="top:36px">Satuan Jual</th>
                 </tr>
             </thead>
             <tbody>
@@ -160,39 +168,42 @@
                         $pengali   = $bt ? ($adaModul ? $bt->pengaliModul() : $bt->pengaliLain())
                                          : ($adaModul ? \App\Modules\Master\Models\Product::PENGALI_MODUL : \App\Modules\Master\Models\Product::PENGALI_LAINNYA);
                         $isiHitung = max(1, (int) ($p->isi ?: 1));
-                        // Tgl Rilis: dari Penyesuaian Harga setelah disetujui (Beli untuk blok Supplier, Jual untuk Publish)
-                        // Supplier: tanggal ACC Beli; bila belum ada, Tgl Rilis dari Item. Publish: hanya dari ACC Jual.
-                        $tglRilisBeli = $bt
-                            ? ($bt->tanggal_acc_beli ?? $bt->acc_beli_at)
-                            : ($p->tanggal_rilis ? \Carbon\Carbon::parse($p->tanggal_rilis) : null);
-                        $tglRilisJual = $bt ? ($bt->tanggal_acc_jual ?? $bt->published_at) : null;
-                        $normal    = $p->harga_beli !== null && $p->harga_beli > 0 ? (float) $p->harga_beli * $pengali : null;
+                        // Harga (biMBA Logistik) baru berganti setelah ACC Jual
+                        $dasar     = $p->dasarHargaLogistik();
+                        $pengaliDasar = $dasar['batch']
+                            ? ($adaModul ? $dasar['batch']->pengaliModul() : $dasar['batch']->pengaliLain())
+                            : ($adaModul ? \App\Modules\Master\Models\Product::PENGALI_MODUL : \App\Modules\Master\Models\Product::PENGALI_LAINNYA);
+                        $normal    = $dasar['beli'] > 0 ? (float) $dasar['beli'] * $pengaliDasar : null;
                         $bulatSat  = $p->harga_jual ? (float) $p->harga_jual / $isiHitung : null;
                         $ketRumus  = $bt
                             ? '&times;' . rtrim(rtrim(number_format($pengali, 4, ',', '.'), '0'), ',') . ' · bulat Rp ' . number_format($bt->pembulatan(), 0, ',', '.') . ($bt->no_ra ? ' · ' . e($bt->no_ra) : '')
                             : 'Rumus 2024 &times;' . rtrim(rtrim(number_format($pengali, 4, ',', '.'), '0'), ',');
                     @endphp
+                    @php
+                        // keterangan di bawah setiap nominal: tahun harga + Tgl Rilis
+                        $infoBeli = $p->infoHargaBeli();
+                        $infoJual = $p->infoHargaJual();
+                        $ket2 = fn (array $i) => new \Illuminate\Support\HtmlString(
+                            '<span class="block whitespace-nowrap text-[10px] font-normal leading-tight text-gray-500">Harga ' . e($i['tahun']) . '</span>'
+                            . ($i['tahun'] === '2024' ? '' : '<span class="block whitespace-nowrap text-[10px] font-normal leading-tight text-gray-500">Rilis ' . e($i['rilis']) . '</span>')
+                        );
+                    @endphp
                     {{-- SUPPLIER --}}
                     <td class="text-right bg-sky-50 border-l-2 border-gray-400">{{ $p->berat_satuan ? number_format($p->berat_satuan,4,',','.') : '-' }}</td>
                     <td class="text-right bg-sky-50">
                         Rp {{ $p->harga_beli ? number_format($p->harga_beli) : '-' }}
-                        @if($p->harga_diubah_pada)
-                            @php $tglBerlaku = $p->hargaBatch?->berlaku_mulai ?? $p->harga_diubah_pada; @endphp
-                            <span title="Harga sudah mengikuti {{ $tglBerlaku->format('Y') }}, berlaku {{ $tglBerlaku->format('d/m/Y') }} (diperbarui {{ $p->harga_diubah_pada->format('d/m/Y H:i') }})"
-                            class="block whitespace-nowrap text-[10px] leading-tight text-green-700">✓ {{ $tglBerlaku->format('d/m/Y') }}</span>
-                        @endif
+                        @if($p->harga_beli) {{ $ket2($infoBeli) }} @endif
                     </td>
                     <td class="text-center bg-sky-50">{{ $p->isi_supplier ?: 1 }}</td>
                     <td class="text-center bg-sky-50">{{ $p->satuan }}</td>
-                    <td class="text-center bg-sky-50 whitespace-nowrap">{{ $tglRilisBeli ? $tglRilisBeli->format('d/m/Y') : '-' }}</td>
                     {{-- LOKAL --}}
-                    <td class="text-right bg-emerald-50 border-l-2 border-gray-400">{{ $p->berat_paket ? number_format($p->berat_paket,3,',','.') : '-' }}</td>
-                    <td class="text-right bg-emerald-50">{{ $normal !== null ? number_format($normal, 2, ',', '.') : '-' }}</td>
-                    <td class="text-right bg-emerald-50">{{ $bulatSat !== null ? number_format($bulatSat, 0, ',', '.') : '-' }}</td>
-                    <td class="text-center bg-emerald-50">{{ $p->satuan_jual ?: ($isiHitung > 1 ? 'Paket' : 'Satuan') }}</td>
+                    <td class="text-right bg-emerald-50 border-l-2 border-gray-400">{{ $normal !== null ? number_format($normal, 2, ',', '.') : '-' }}@if($normal !== null) {{ $ket2($dasar['info']) }} @endif</td>
+                    <td class="text-right bg-emerald-50">{{ $bulatSat !== null ? number_format($bulatSat, 0, ',', '.') : '-' }}@if($bulatSat !== null) {{ $ket2($infoJual) }} @endif</td>
                     {{-- PUBLISH --}}
-                    <td class="text-right bg-amber-50 border-l-2 border-gray-400">
+                    <td class="text-right bg-amber-50 border-l-2 border-gray-400">{{ $p->berat_paket ? number_format($p->berat_paket,3,',','.') : '-' }}</td>
+                    <td class="text-right bg-amber-50">
                         Rp {{ $p->harga_jual ? number_format($p->harga_jual) : '-' }}
+                        @if($p->harga_jual) {{ $ket2($infoJual) }} @endif
                         @php
                             $hp = $p->barisHargaTerakhir();
                             $jualLama = $hp ? (float) $hp->harga_jual_sebelum : 0;
@@ -207,7 +218,7 @@
                         @endif
                     </td>
                     <td class="text-center bg-amber-50">{{ $p->isi }}</td>
-                    <td class="text-center bg-amber-50 whitespace-nowrap">{{ $tglRilisJual ? $tglRilisJual->format('d/m/Y') : '-' }}</td>
+                    <td class="text-center bg-amber-50">{{ $p->satuan_jual ?: ($isiHitung > 1 ? 'Paket' : 'Satuan') }}</td>
                     <td class="text-center border-l-2 border-gray-400">
                         <span class="px-3 py-1 rounded-full text-xs font-medium
                             {{ $p->role == 'jual' ? 'bg-green-100 text-green-700' :
@@ -216,10 +227,10 @@
                         </span>
                     </td>
                     <td class="text-left text-xs whitespace-nowrap {{ $bt ? 'text-green-700' : 'text-amber-700' }}">{!! $ketRumus !!}</td>
-                    <td class="text-left text-xs whitespace-nowrap">{{ $bt?->supplier?->nama_supplier ?: ($p->barisBatchTerakhir?->batch?->supplier?->nama_supplier ?: '-') }}</td>
+                    <td class="text-left text-xs whitespace-nowrap">{{ $bt?->supplier?->nama_supplier ?: ($p->barisBatchTerakhir?->batch?->supplier?->nama_supplier ?: ($p->namaSupplierRelasi() ?: '-')) }}</td>
                 </tr>
                 @empty
-                <tr><td colspan="22" class="text-center p-8 text-gray-500">Belum ada data</td></tr>
+                <tr><td colspan="20" class="text-center p-8 text-gray-500">Belum ada data</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -288,15 +299,15 @@ $(document).ready(function () {
 </script>
 <script>
 (function () {
-    // idx = posisi kolom di baris data (0-21); grup menyembunyikan beberapa kolom sekaligus
+    // idx = posisi kolom di baris data (0-19); grup menyembunyikan beberapa kolom sekaligus
     const KOLOM = [
         { k: 'no', n: 'No', i: [0] }, { k: 'jenis', n: 'Jenis', i: [1] }, { k: 'kategori', n: 'Kategori', i: [2] },
         { k: 'sub', n: 'Sub Kategori', i: [3] }, { k: 'label', n: 'Label', i: [4] }, { k: 'sku', n: 'SKU', i: [5] },
         { k: 'nama', n: 'Nama Produk', i: [6] },
-        { k: 'supplier_harga', n: 'Nilai Harga (Supplier)', i: [7, 8, 9, 10, 11] },
-        { k: 'lokal', n: 'Nilai Harga (biMBA-AIUEO) - Lokal', i: [12, 13, 14, 15] },
-        { k: 'publish', n: 'Publish', i: [16, 17, 18] },
-        { k: 'role', n: 'Role', i: [19] }, { k: 'rumus', n: 'Keterangan (rumus)', i: [20] }, { k: 'supplier', n: 'Supplier', i: [21] },
+        { k: 'supplier_harga', n: 'Nilai Harga (Supplier)', i: [7, 8, 9, 10] },
+        { k: 'lokal', n: 'Nilai Harga (biMBA-AIUEO) - Lokal', i: [11, 12] },
+        { k: 'publish', n: 'Publish', i: [13, 14, 15, 16] },
+        { k: 'role', n: 'Role', i: [17] }, { k: 'rumus', n: 'Keterangan (rumus)', i: [18] }, { k: 'supplier', n: 'Supplier', i: [19] },
     ];
     const KUNCI = 'rekapProdukKolomTersembunyi';
     const tabel = document.getElementById('tabelRekap');
@@ -304,7 +315,7 @@ $(document).ready(function () {
     let sembunyi = [];
     try { sembunyi = JSON.parse(localStorage.getItem(KUNCI) || '[]'); } catch (e) { sembunyi = []; }
 
-    const POS_BARIS1 = [0, 1, 2, 3, 4, 5, 6, 7, 12, 16, 19, 20, 21]; // th baris 1 -> kolom pertama yang diwakilinya
+    const POS_BARIS1 = [0, 1, 2, 3, 4, 5, 6, 7, 11, 13, 17, 18, 19]; // th baris 1 -> kolom pertama yang diwakilinya
 
     function terapkan() {
         const tersembunyi = new Set();
@@ -313,7 +324,7 @@ $(document).ready(function () {
         if (baris[0]) Array.from(baris[0].children).forEach((th, p) => { th.style.display = tersembunyi.has(POS_BARIS1[p]) ? 'none' : ''; });
         if (baris[1]) Array.from(baris[1].children).forEach((th, p) => { th.style.display = tersembunyi.has(7 + p) ? 'none' : ''; });
         tabel.querySelectorAll('tbody tr').forEach(tr => {
-            if (tr.children.length < 22) return;
+            if (tr.children.length < 20) return;
             Array.from(tr.children).forEach((td, i) => { td.style.display = tersembunyi.has(i) ? 'none' : ''; });
         });
         document.getElementById('jmlKolom').textContent = sembunyi.length ? '(' + (KOLOM.length - sembunyi.length) + '/' + KOLOM.length + ')' : '';

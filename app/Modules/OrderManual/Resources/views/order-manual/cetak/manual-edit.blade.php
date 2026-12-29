@@ -33,7 +33,7 @@
     </div>
 
     @if(session('error'))
-        <div class="mt-6 bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl text-sm">{!! session('error') !!}</div>
+        <div class="mt-6 bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl text-sm">{!! \App\Support\HtmlAman::bersih(session('error')) !!}</div>
     @endif
     @if($errors->any())
         <div class="mt-6 bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl text-sm">

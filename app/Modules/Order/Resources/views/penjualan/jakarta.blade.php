@@ -194,24 +194,13 @@
     {{-- FLASH MESSAGE --}}
     @if(session('success'))
         <div class="mb-6 bg-green-50 border border-green-200 text-green-800 px-5 py-4 rounded-2xl">
-            {!! session('success') !!}
+            {!! \App\Support\HtmlAman::bersih(session('success')) !!}
         </div>
     @endif
 
-    <div id="sync-panel" class="hidden mb-4 p-4 rounded-xl border border-purple-200 bg-purple-50 text-sm text-gray-700">
-        <div class="font-semibold text-purple-700 mb-1" id="sync-judul">Sync Data</div>
-        <div id="sync-status" class="mb-2"></div>
-        <div class="w-full h-2 bg-purple-100 rounded overflow-hidden mb-2"><div id="sync-bar" class="h-2 bg-purple-600" style="width:0%"></div></div>
-        <div id="sync-hasil" class="text-xs leading-relaxed"></div>
-        <div class="mt-3 flex gap-2">
-            <button type="button" id="sync-ulang" class="hidden px-3 py-1 rounded bg-purple-600 text-white text-xs">Lanjutkan</button>
-            <button type="button" id="sync-tutup" class="hidden px-3 py-1 rounded bg-gray-200 text-gray-700 text-xs">Tutup &amp; muat ulang halaman</button>
-        </div>
-    </div>
-
     @if(session('error'))
         <div class="mb-6 bg-red-50 border border-red-200 text-red-800 px-5 py-4 rounded-2xl">
-            {!! session('error') !!}
+            {!! \App\Support\HtmlAman::bersih(session('error')) !!}
         </div>
     @endif
 
@@ -529,6 +518,33 @@
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-200">
+                @php
+                    // Kolom Cabang: bila Billing Last Name bukan No Cab (mis. kode mitra "N0106" atau nama akun),
+                    // tampilkan No Cab unit sesuai Nama Unit. Bila ada beberapa unit sebesar nama sama,
+                    // dipersempit dengan No Induk Mitra yang memuat kode itu. Bila tetap tidak tunggal, tampilan asli dipakai.
+                    $unitPerNama = [];
+                    try {
+                        $namaUnitHalaman = collect(method_exists($data, 'items') ? $data->items() : $data)->pluck('nama_unit')
+                            ->map(fn ($v) => trim((string) $v))
+                            ->filter(fn ($v) => $v !== '' && strcasecmp($v, 'biMBA AIUEO') !== 0)->unique()->values()->all();
+                        if ($namaUnitHalaman) {
+                            $unitPerNama = \App\Modules\Master\Models\UnitKemitraan::whereIn('bimba_aiueo_unit', $namaUnitHalaman)
+                                ->get(['bimba_aiueo_unit', 'no_cab', 'no_induk_mitra'])
+                                ->groupBy(fn ($u) => mb_strtolower(trim($u->bimba_aiueo_unit)))->all();
+                        }
+                    } catch (\Throwable $e) { $unitPerNama = []; }
+
+                    $cabangTampil = function ($item) use ($unitPerNama) {
+                        $asli = trim((string) $item->billing_last_name);
+                        if ($asli === '' || is_numeric($asli)) { return $item->billing_last_name ?? '-'; }
+                        $grup = $unitPerNama[mb_strtolower(trim((string) $item->nama_unit))] ?? null;
+                        if (! $grup) { return $item->billing_last_name; }
+                        $cocok = $grup->filter(fn ($u) => stripos((string) $u->no_induk_mitra, $asli) !== false);
+                        $pilih = $grup->count() === 1 ? $grup : $cocok;
+                        $cab = $pilih->pluck('no_cab')->map(fn ($v) => trim((string) $v))->filter()->unique();
+                        return $cab->count() === 1 ? $cab->first() : $item->billing_last_name;
+                    };
+                @endphp
                 @forelse($data as $item)
                     @php
                         $isProcessed = $item->is_processed ?? false;
@@ -585,7 +601,7 @@
                             @endif
                         </div>
                     </td>
-                    <td class="px-4 py-3">{{ strtoupper((string) $item->rumah) === 'DLC' ? ($item->billing_company ?: '-') : ($item->billing_last_name ?? '-') }}</td>
+                    <td class="px-4 py-3">{{ strtoupper((string) $item->rumah) === 'DLC' ? ($item->billing_company ?: '-') : $cabangTampil($item) }}</td>
                     <td class="px-4 py-3">{{ $item->kirim ?? '-' }}</td>
                     <td class="px-4 py-3">{{ $item->kab_kota_provinsi ?? '-' }}</td>
 
@@ -735,8 +751,8 @@
                             <th class="px-4 py-3 text-left w-36">Payment Date</th>
                             <th class="px-4 py-3 text-left w-44">Payment Channel</th>
                             <th class="px-4 py-3 text-left w-40">Distribusi <span class="text-red-500">*</span></th>
-                            <th class="px-4 py-3 text-left min-w-[220px]">Jasa Kurir <span class="text-red-500">*</span></th>
-                            <th class="px-4 py-3 text-left min-w-[190px]">Service</th>
+                            <th class="px-4 py-3 text-left min-w-[220px]" id="thJasaKurir">Jasa Kurir <span class="text-red-500">*</span></th>
+                            <th class="px-4 py-3 text-left min-w-[190px]" id="thServiceKurir">Service</th>
                             <th class="px-4 py-3 text-left w-44">Vendor</th>
                             <th class="px-4 py-3 text-left min-w-[220px]">Catatan</th>
                         </tr>
@@ -763,91 +779,12 @@
 
 <script>
 (function () {
-    const URL_BATCH = "{{ route('penjualan.jakarta.sync-batch') }}";
-    const CSRF = "{{ csrf_token() }}";
     const btn = document.getElementById('btn-sync-jakarta');
     if (!btn) return;
-    const panel = document.getElementById('sync-panel'), elStatus = document.getElementById('sync-status'),
-          elBar = document.getElementById('sync-bar'), elHasil = document.getElementById('sync-hasil'),
-          btnUlang = document.getElementById('sync-ulang'), btnTutup = document.getElementById('sync-tutup');
-    const n = v => (v || 0).toLocaleString('id-ID');
-    let keadaan = null; // {langkah, setelah, jkt:{...}, pasif:{...}, puw}
-
-    function baru() {
-        return { langkah: 'mulai', setelah: null,
-                 jkt: { total: 0, masuk: 0, sudah_ada: 0, tanpa_casdana: 0, belum_lengkap: 0, skip_casdana: 0, skip_status: 0, contoh: [] },
-                 pasif: { total: 0, masuk: 0, sudah_ada: 0, tanpa_casdana: 0, belum_lengkap: 0, error: 0, per_rumah: {}, contoh: [], contoh_error: [] },
-                 puw: '', batch: 0 };
-    }
-    async function kirim(langkah, setelah) {
-        for (let coba = 1; ; coba++) {
-            try {
-                const r = await fetch(URL_BATCH, { method: 'POST',
-                    headers: { 'X-CSRF-TOKEN': CSRF, 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                    body: JSON.stringify({ langkah, setelah }) });
-                if ([502, 503, 504].includes(r.status) && coba < 4) { await new Promise(res => setTimeout(res, 3000 * coba)); continue; }
-                let j = null; try { j = await r.json(); } catch (e) {}
-                if (!r.ok || !j || j.ok === false) throw new Error((j && j.pesan) ? j.pesan : ('HTTP ' + r.status));
-                return j;
-            } catch (e) {
-                if (coba < 3 && !(e.message || '').startsWith('HTTP 4')) { await new Promise(res => setTimeout(res, 3000 * coba)); continue; }
-                throw e;
-            }
-        }
-    }
-    function tampil() {
-        const k = keadaan, a = k.jkt, p = k.pasif;
-        const rumah = Object.entries(p.per_rumah).map(([j, v]) => j + ': ' + n(v)).join(' | ');
-        elHasil.innerHTML =
-            '<b>JKT</b>: order dicek ' + n(a.total) + ', masuk <b>' + n(a.masuk) + '</b>, sudah ada ' + n(a.sudah_ada) +
-            (a.tanpa_casdana ? ', tanpa Casdana ' + n(a.tanpa_casdana) : '') + (a.belum_lengkap ? ', belum lengkap ' + n(a.belum_lengkap) : '') + '<br>' +
-            '<b>JKTP / DLC / EBT / INV / BSS</b>: order dicek ' + n(p.total) + ', masuk <b>' + n(p.masuk) + '</b>' + (rumah ? ' (' + rumah + ')' : '') +
-            ', sudah ada ' + n(p.sudah_ada) + (p.error ? ', <span class="text-red-600">error ' + n(p.error) + '</span>' : '') +
-            (k.puw ? '<br><b>Kalender PUW</b>: ' + k.puw : '');
-    }
-    function tambah(dst, src) {
-        ['total', 'masuk', 'sudah_ada', 'tanpa_casdana', 'belum_lengkap', 'skip_casdana', 'skip_status', 'error'].forEach(f => { if (src[f] !== undefined) dst[f] = (dst[f] || 0) + src[f]; });
-        if (src.contoh) dst.contoh = (dst.contoh || []).concat(src.contoh).slice(0, 10);
-        if (src.contoh_error) dst.contoh_error = (dst.contoh_error || []).concat(src.contoh_error).slice(0, 5);
-        if (src.per_rumah) Object.entries(src.per_rumah).forEach(([j, v]) => { dst.per_rumah[j] = (dst.per_rumah[j] || 0) + v; });
-    }
-    async function jalan() {
-        btnUlang.classList.add('hidden'); btnTutup.classList.add('hidden'); btn.disabled = true;
-        try {
-            while (true) {
-                const k = keadaan;
-                if (k.langkah === 'mulai') {
-                    elStatus.textContent = 'Menyiapkan…'; await kirim('mulai', null); k.langkah = 'jkt'; k.setelah = null; continue;
-                }
-                if (k.langkah === 'jkt' || k.langkah === 'pasif') {
-                    k.batch++;
-                    elStatus.textContent = (k.langkah === 'jkt' ? 'Sync JKT' : 'Sync JKTP / DLC / EBT / INV / BSS') + ' — batch ke-' + k.batch + '…';
-                    const j = await kirim(k.langkah, k.setelah);
-                    tambah(k[k.langkah], j);
-                    tampil();
-                    elBar.style.width = (k.langkah === 'jkt' ? 10 : 55) + Math.min(40, k.batch % 40) + '%';
-                    if (j.selesai) { k.langkah = k.langkah === 'jkt' ? 'pasif' : 'puw'; k.setelah = null; k.batch = 0; } else { k.setelah = j.terakhir; }
-                    continue;
-                }
-                if (k.langkah === 'puw') {
-                    elStatus.textContent = 'Sync Kalender PUW…'; const j = await kirim('puw', null);
-                    k.puw = (j.pesan || 'Selesai.').replace(/<[^>]*>/g, ' '); k.langkah = 'selesai'; tampil(); continue;
-                }
-                break;
-            }
-            elBar.style.width = '100%'; elStatus.innerHTML = '<span class="text-green-700 font-semibold">✅ Sync selesai.</span>';
-            btnTutup.classList.remove('hidden');
-        } catch (e) {
-            elStatus.innerHTML = '<span class="text-red-600 font-semibold">❌ Berhenti: ' + (e.message || e) + '</span> — data yang sudah masuk tetap tersimpan. Klik Lanjutkan untuk meneruskan dari batch terakhir.';
-            btnUlang.classList.remove('hidden');
-        } finally { btn.disabled = false; }
-    }
     btn.addEventListener('click', function () {
-        if (!confirm('Yakin ingin Sync Data (JKT, JKTP, DLC, EBT, INV, BSS + Casdana)?\nProses berjalan per batch; jangan tutup halaman sampai selesai.')) return;
-        keadaan = baru(); panel.classList.remove('hidden'); elBar.style.width = '2%'; elHasil.innerHTML = ''; jalan();
+        if (!confirm('Yakin ingin Sync Data (JKT, JKTP, DLC, EBT, INV, BSS + Casdana)?\nProses berjalan di server, jadi boleh pindah menu atau menutup halaman. Progres tampil di kanan bawah.')) return;
+        if (window.syncMulai) window.syncMulai('jakarta');
     });
-    btnUlang.addEventListener('click', jalan);
-    btnTutup.addEventListener('click', () => location.reload());
 })();
 </script>
 
@@ -981,6 +918,7 @@
             },
             success: function(items) {
                 let html = '';
+                let adaTanpaKurir = false, adaDenganKurir = false;
 
                 items.forEach(item => {
                     const isLocked = Boolean(item.is_processed);
@@ -995,7 +933,19 @@
 
                     let distribusiHtml, jasaKurirHtml, serviceKurirHtml, catatanHtml;
 
-                    if (isLocked) {
+                    // Rumah pasif (mis. JKTP): kalau Dikirim dan belum ada kurir/service dari biMBA Shop,
+                    // kolom Jasa Kurir & Service tidak dipakai (disembunyikan). Kalau kurir/service ada, tetap tampil.
+                    const tanpaKurir = RUMAH_PASIF && !isLocked && currentDistribusi === 'Dikirim'
+                        && !(item.jasa_kurir || '').toString().trim()
+                        && !(item.service_kurir || '').toString().trim();
+                    if (tanpaKurir) adaTanpaKurir = true; else if (!isLocked) adaDenganKurir = true;
+
+                    if (tanpaKurir) {
+                        distribusiHtml = `<span class="inline-flex items-center px-4 py-2.5 text-sm font-semibold bg-blue-100 text-blue-700 rounded-2xl">${currentDistribusi}</span>`;
+                        jasaKurirHtml = `<span class="kolom-kurir-kosong text-xs text-gray-400">Tidak dipakai</span>`;
+                        serviceKurirHtml = `<span class="kolom-kurir-kosong text-xs text-gray-400">Tidak dipakai</span>`;
+                        catatanHtml = `<input type="text" class="catatan w-full border border-gray-300 rounded-2xl px-3 py-2.5 text-sm" placeholder="Catatan tambahan...">`;
+                    } else if (isLocked) {
                         distribusiHtml = `<span class="inline-flex items-center px-4 py-2.5 text-sm font-semibold bg-emerald-100 text-emerald-700 rounded-2xl">${currentDistribusi}</span>`;
                         jasaKurirHtml = `<span class="text-sm text-gray-500 font-medium">— Terkunci —</span>`;
                         serviceKurirHtml = `<span class="text-sm text-gray-500 font-medium">— Terkunci —</span>`;
@@ -1054,14 +1004,17 @@
                             <td class="px-4 py-3">${item.payment_date}</td>
                             <td class="px-4 py-3 font-medium text-blue-700">${item.payment_channel}</td>
                             <td class="px-4 py-3">${distribusiHtml}</td>
-                            <td class="px-4 py-3">${jasaKurirHtml}</td>
-                            <td class="px-4 py-3">${serviceKurirHtml}</td>
+                            <td class="px-4 py-3 td-jasa">${jasaKurirHtml}</td>
+                            <td class="px-4 py-3 td-service">${serviceKurirHtml}</td>
                             <td class="px-4 py-3 font-medium text-indigo-700">${item.vendor}</td>
                             <td class="px-4 py-3">${catatanHtml}</td>
                         </tr>`;
                 });
 
                 $('#modalTableBody').html(html);
+                // semua baris yang bisa diproses tidak butuh kurir => sembunyikan kolomnya sekalian
+                const sembunyikanKolom = adaTanpaKurir && !adaDenganKurir;
+                $('#thJasaKurir, #thServiceKurir, #modalTableBody .td-jasa, #modalTableBody .td-service').toggle(!sembunyikanKolom);
                 $('#modalCount').text(`${items.length} data dipilih`);
                 $('#bulkModal').removeClass('hidden');
 
@@ -1148,6 +1101,7 @@
 
             $('#modalTableBody tr:not(.processed-row)').each(function () {
                 const row = $(this);
+                if (row.find('.kolom-kurir-kosong').length) return; // pasif + Dikirim tanpa kurir: tidak wajib
                 let jasaKurir = row.find('.jasa-kurir-select').val() || '';
                 let serviceValue = '';
 

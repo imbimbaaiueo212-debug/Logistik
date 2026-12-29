@@ -214,6 +214,13 @@ Route::prefix('penjualan')
         Route::post('/jakarta/sync-batch', [PenjualanController::class, 'syncJakartaBatch'])->name('jakarta.sync-batch');
         Route::get('/logistik', [PenjualanController::class, 'logistik'])->name('logistik');
         Route::post('/logistik/sync-batch', [PenjualanController::class, 'syncLogistikBatch'])->name('logistik.sync-batch');
+
+        // Sync Data di latar belakang (progres tersimpan di server; dilanjutkan cron / halaman terbuka)
+        Route::get('/sync/status', [\App\Modules\Order\Http\Controllers\SyncProsesController::class, 'status'])->name('sync.status');
+        Route::post('/sync/mulai/{jenis}', [\App\Modules\Order\Http\Controllers\SyncProsesController::class, 'mulai'])->name('sync.mulai');
+        Route::post('/sync/{proses}/tick', [\App\Modules\Order\Http\Controllers\SyncProsesController::class, 'tick'])->whereNumber('proses')->name('sync.tick');
+        Route::post('/sync/{proses}/lanjutkan', [\App\Modules\Order\Http\Controllers\SyncProsesController::class, 'lanjutkan'])->whereNumber('proses')->name('sync.lanjutkan');
+        Route::post('/sync/{proses}/batal', [\App\Modules\Order\Http\Controllers\SyncProsesController::class, 'batal'])->whereNumber('proses')->name('sync.batal');
         Route::get('/rekap/tahun', [RekapPenjualanController::class, 'daftarTahun'])->name('rekap.tahun');
         // Persetujuan admin: on-hold dibayar wallet/cod/LICENSI -> status sync Proses (status biMBA Shop tidak berubah)
         Route::post('/status-sync/proses', [StatusSyncController::class, 'proses'])->middleware('admin')->name('status-sync.proses');
@@ -223,6 +230,8 @@ Route::prefix('penjualan')
         Route::post('/status-sync/import', [StatusSyncController::class, 'import'])->middleware('admin')->name('status-sync.import');
         Route::post('/status-sync/batalkan', [StatusSyncController::class, 'batalkan'])->middleware('admin')->name('status-sync.batalkan');
         Route::get('/rekap', [RekapPenjualanController::class, 'index'])->name('rekap');
+        Route::get('/rekap/stokis', [RekapPenjualanController::class, 'indexStokis'])->name('rekap.stokis');
+        Route::get('/rekap/stokis/excel', [RekapPenjualanController::class, 'excelStokis'])->name('rekap.stokis.excel');
         Route::post('/rekap/simpan', [RekapPenjualanController::class, 'simpan'])->name('rekap.simpan');
         Route::get('/rekap/arsip/{id}', [RekapPenjualanController::class, 'arsip'])->whereNumber('id')->name('rekap.arsip');
         Route::get('/rekap/arsip/{id}/pdf', [RekapPenjualanController::class, 'arsipPdf'])->whereNumber('id')->name('rekap.arsip.pdf');

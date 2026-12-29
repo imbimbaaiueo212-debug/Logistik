@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Master\Models\PenyesuaianHarga;
 use App\Modules\Master\Models\PenyesuaianHargaBatch;
 use App\Modules\Master\Models\PenyesuaianHargaFile;
+use App\Modules\Master\Models\RumusHargaLog;
 use App\Modules\Master\Models\Product;
 use App\Modules\Master\Services\PenyesuaianHargaPdfParser;
 use App\Modules\Master\Support\PenyesuaianHargaData;
@@ -17,7 +18,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Penyesuaian Harga: harga beli baru dari percetakan (PDF) -> harga jual otomatis -> ACC -> publikasi.
+ * Quotation: harga beli baru dari percetakan (PDF) -> harga jual otomatis -> ACC -> publikasi.
  *
  * Alur:
  *  1. Import 3 file: surat permohonan + PDF data perubahan (Modul & Raport, Seragam/Tas/KPK).
@@ -58,15 +59,250 @@ class PenyesuaianHargaController extends Controller
         $batch = PenyesuaianHargaBatch::with(['files', 'supplier'])->findOrFail($id);
         $data  = $this->dataTampilan($request, $batch);
 
-        $bolehReviewJual = $batch->isMenungguJual() && Auth::user()->isAdmin();
+        // ACC Jual berdiri sendiri: tidak menunggu ACC Beli
+        $bolehReviewJual = $batch->isBelumFinal() && Auth::user()->isAdmin()
+            && (self::BOLEH_SETUJUI_SENDIRI || $batch->created_by !== Auth::id())
+            && $this->barisPerluJual($batch)->isNotEmpty();
 
         return view('master::penyesuaian_harga.show_jual', $data + [
             'batch'           => $batch,
             'bolehReviewJual' => $bolehReviewJual,
+            'sudahJual'       => $batch->rows()->whereNotNull('diterapkan_pada')->exists(),
+            'bolehManual'     => ($batch->isMenunggu() || $batch->isMenungguJual()) && Auth::user()->isAdmin(),
+            'opsiProduk'      => $batch->isBelumFinal() ? $this->opsiProdukMaster() : collect(),
             'pengaliModul' => $batch->pengaliModul(),
             'pembulatan'   => $batch->pembulatan(),
             'hargaTambahan' => $batch->hargaTambahan(),
             'pengaliLain'  => $batch->pengaliLain(),
+            'opsiRole'     => Product::rekap()->whereNotNull('role')->where('role', '!=', '')->distinct()->orderBy('role')->pluck('role')
+                ->merge(['jual', 'tidak_dijual', 'stock'])->unique()->values(),
+        ]);
+    }
+
+    /**
+     * Data rekap per produk untuk satu jenis ($jenis = beli | jual).
+     * Hanya hasil yang SUDAH DISETUJUI mengubah nilai: Beli = baris yang sudah di-ACC Beli, Jual = yang sudah di-ACC Jual
+     * (diterapkan ke Master Product). Penyesuaian yang belum disetujui memakai nilai sebelumnya (harga lama).
+     * @return array{batches: \Illuminate\Support\Collection, baris: array}
+     */
+    private function dataRekap(Request $request, string $jenis): array
+    {
+        $batches = $this->batchRekap($jenis)->with('supplier')
+            ->get()
+            ->sortBy(fn ($b) => ($b->berlaku_mulai?->format('Y-m-d') ?? $b->created_at->format('Y-m-d')) . sprintf('%08d', $b->id))
+            ->values();
+
+        if ($request->filled('tahun')) {
+            $batches = $batches->filter(fn ($b) => ($b->berlaku_mulai ?? $b->created_at)->format('Y') === (string) $request->tahun)->values();
+        }
+
+        $rows = $batches->isEmpty() ? collect() : PenyesuaianHarga::whereIn('batch_id', $batches->pluck('id'))->get();
+        $produk = Product::whereIn('id', $rows->pluck('product_id')->filter()->unique())->get()->keyBy('id');
+
+        // kelompokkan baris per produk (atau per nama bila belum cocok), per batch
+        $kelompok = [];
+        foreach ($rows as $r) {
+            $kunci = $r->product_id ? 'p' . $r->product_id : 'n' . mb_strtolower(trim((string) $r->nama));
+            $kelompok[$kunci][$r->batch_id] = $r;
+        }
+
+        $baris = [];
+        $setujui = [];   // batch_id => jumlah baris disetujui
+        foreach ($kelompok as $kunci => $perBatch) {
+            $contoh = reset($perBatch);
+            $p = $contoh->product_id ? ($produk[$contoh->product_id] ?? null) : null;
+
+            // nilai awal (harga lama)
+            if ($jenis === 'beli') {
+                $awal = null;
+                foreach ($batches as $b) {
+                    if (isset($perBatch[$b->id]) && $perBatch[$b->id]->harga_2024 !== null) { $awal = (float) $perBatch[$b->id]->harga_2024; break; }
+                }
+            } else {
+                $awal = $p ? ($p->harga_jual !== null ? (float) $p->harga_jual : null) : null;
+                foreach ($batches as $b) {
+                    $r = $perBatch[$b->id] ?? null;
+                    if ($r && $r->diterapkan_pada !== null && $r->harga_jual_sebelum !== null) { $awal = (float) $r->harga_jual_sebelum; break; }
+                }
+            }
+
+            $sel = [];
+            $nilai = $awal;
+            foreach ($batches as $b) {
+                $r = $perBatch[$b->id] ?? null;
+                if (! $r) { $sel[$b->id] = null; continue; }
+
+                $ok = $jenis === 'beli'
+                    ? $r->beliSudahMasuk()
+                    : ($r->diterapkan_pada !== null);
+                $baru = $jenis === 'beli' ? $r->harga_2026 : $r->harga_jual_baru;
+
+                $lama = $nilai;
+                if ($ok && $baru !== null) {
+                    $nilai = (float) $baru;
+                    $setujui[$b->id] = ($setujui[$b->id] ?? 0) + 1;
+                }
+                // usulan (belum disetujui): ditampilkan terpisah, tidak mengubah nilai rekap
+                $usul = null;
+                if (! ($ok && $baru !== null)) {
+                    if ($jenis === 'beli') {
+                        $usul = $r->harga_2026 !== null ? (float) $r->harga_2026 : null;
+                    } elseif ($r->harga_2026 !== null) {
+                        $usul = Product::hitungHargaJual(
+                            (float) $r->harga_2026, $p->jenis ?? null, (int) ($p->isi ?? 1) ?: 1,
+                            $this->kelompokBarang($r, $p) === PenyesuaianHargaData::GRUP_MODUL,
+                            $b->pengaliModul(), $b->pengaliLain(), $b->pembulatan(), $b->hargaTambahan()
+                        );
+                    }
+                }
+                $sel[$b->id] = [
+                    'v'    => $nilai,
+                    'ok'   => $ok && $baru !== null,
+                    'chg'  => ($ok && $baru !== null && $lama > 0) ? ($nilai - $lama) / $lama * 100 : null,
+                    'usul' => $usul,
+                    'usulChg' => ($usul !== null && $nilai > 0) ? ($usul - $nilai) / $nilai * 100 : null,
+                ];
+            }
+
+            $baris[] = [
+                'label' => $p->label ?? '', 'nama' => $p->name ?? $contoh->nama, 'jenis' => $p->jenis ?? $contoh->grup,
+                // Beli: satuan supplier. Jual: satuan jual (Isi 1 mengikuti satuan supplier, Isi > 1 = Paket), sama dengan Rekap Produk
+                'satuan' => ! $p ? null : ($jenis === 'beli'
+                    ? $p->satuan
+                    : (in_array(strtolower(trim((string) $p->satuan_jual)), ['', 'satuan'], true)
+                        ? ((int) $p->isi > 1 ? 'Paket' : ($p->satuan ?: 'Satuan'))
+                        : $p->satuan_jual)),
+                'awal' => $awal, 'sel' => $sel,
+                // keterangan harga awal (Beli dan Jual): tahun harga lama
+                'awalTahun' => $awal > 0 ? 2024 : null,
+                'now' => $p ? ($jenis === 'beli' ? $p->harga_beli : $p->harga_jual) : null,
+            ];
+        }
+
+        if ($request->filled('cari')) {
+            $k = mb_strtolower(trim($request->cari));
+            $baris = array_filter($baris, fn ($x) => str_contains(mb_strtolower($x['label'] . ' ' . $x['nama']), $k));
+        }
+        usort($baris, fn ($a, $b) => [$a['jenis'], $a['nama']] <=> [$b['jenis'], $b['nama']]);
+
+        // tahun harga baru (dari Tanggal Berlaku) dan tanggal rilisnya (tanggal ACC, sama dengan Tgl Rilis di Rekap Produk)
+        $info = [];
+        foreach ($batches as $b) {
+            $acc = $jenis === 'beli'
+                ? ($b->tanggal_acc_beli ?? $b->acc_beli_at)
+                : ($b->tanggal_acc_jual ?? $b->published_at);
+            $info[$b->id] = [
+                'tahun' => ($b->berlaku_mulai ?? $b->created_at)->format('Y'),
+                'rilis' => ($acc && ($setujui[$b->id] ?? 0) > 0) ? \Carbon\Carbon::parse($acc)->format('d/m/Y') : null,
+            ];
+        }
+
+        return ['infoBatch' => $info, 'batches' => $batches, 'baris' => $baris, 'setujui' => $setujui, 'totalPerBatch' => $rows->groupBy('batch_id')->map->count()];
+    }
+
+    /** Dokumen yang masuk Rekap. Rekap Beli: yang Jual-nya ditolak tetap masuk selama ada ACC Beli. */
+    private function batchRekap(string $jenis)
+    {
+        return PenyesuaianHargaBatch::where(function ($q) use ($jenis) {
+            $q->where('status', '!=', PenyesuaianHargaBatch::DITOLAK);
+            if ($jenis === 'beli') {
+                $q->orWhereHas('rows', fn ($r) => $r->whereNotNull('disetujui_beli_pada'));
+            }
+        });
+    }
+
+    private function jenisRekap(Request $request): string
+    {
+        return $request->get('jenis') === 'jual' ? 'jual' : 'beli';
+    }
+
+    /** Rekap Beli / Rekap Jual per produk per periode penyesuaian. */
+    public function rekap(Request $request)
+    {
+        $jenis = $this->jenisRekap($request);
+        $d = $this->dataRekap($request, $jenis);
+        $hal = max(1, (int) $request->get('page', 1));
+        $per = 50;
+        $total = count($d['baris']);
+        $tahunList = $this->batchRekap($jenis)->get()
+            ->map(fn ($b) => ($b->berlaku_mulai ?? $b->created_at)->format('Y'))->unique()->sortDesc()->values();
+
+        return view('master::penyesuaian_harga.rekap', [
+            'jenis'     => $jenis,
+            'batches'   => $d['batches'],
+            'infoBatch' => $d['infoBatch'],
+            'setujui'   => $d['setujui'],
+            'totalBatch' => $d['totalPerBatch'],
+            'baris'     => array_slice($d['baris'], ($hal - 1) * $per, $per),
+            'paginator' => new \Illuminate\Pagination\LengthAwarePaginator([], $total, $per, $hal, ['path' => $request->url(), 'query' => $request->query()]),
+            'total'     => $total,
+            'tahunList' => $tahunList,
+        ]);
+    }
+
+    /** Export Excel rekap (jenis dan filter sama). */
+    public function rekapExport(Request $request)
+    {
+        $jenis = $this->jenisRekap($request);
+        $d = $this->dataRekap($request, $jenis);
+        $judul = ['Label', 'Produk', 'Jenis', 'Satuan', $jenis === 'beli' ? 'Harga Beli Awal' : 'Harga Jual Awal (paket)'];
+        $judul[] = 'Tahun Harga Awal';
+        foreach ($d['batches'] as $b) {
+            $i = $d['infoBatch'][$b->id];
+           $judul[] = 'Harga Penyesuaian ' . ($b->no_ra ?: '#' . $b->id) . ' - Harga ' . $i['tahun'] . ', berlaku ' . ($b->berlaku_mulai?->format('d/m/Y') ?? '-')
+                . ', rilis ' . ($i['rilis'] ?? '-') . ' (nilai; * = belum disetujui)';
+        }
+        $judul[] = $jenis === 'beli' ? 'Harga Beli Saat Ini' : 'Harga Jual Saat Ini (paket)';
+
+        $rows = [];
+        foreach ($d['baris'] as $x) {
+            $r = [$x['label'], $x['nama'], $x['jenis'], $x['satuan'], $x['awal']];
+            $r[] = $x['awalTahun'];
+            foreach ($d['batches'] as $b) {
+                $c = $x['sel'][$b->id] ?? null;
+                $r[] = $c === null ? null : ($c['v'] === null ? null : ($c['ok'] ? $c['v'] : $c['v'] . ' *' . ($c['usul'] !== null ? ' (usulan ' . round($c['usul']) . ')' : '')));
+            }
+            $r[] = $x['now'];
+            $rows[] = $r;
+        }
+
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Modules\Master\Exports\RekapPenyesuaianHargaExport($judul, $rows),
+            'Rekap-' . ($jenis === 'beli' ? 'Beli' : 'Jual') . '-Penyesuaian-Harga.xlsx'
+        );
+    }
+
+    /** Histori rumus harga jual + harga yang sudah diterapkan ke Master Product, bisa difilter tanggal dan produk. */
+    public function historiRumus(Request $request)
+    {
+        $logAda = \Illuminate\Support\Facades\Schema::hasTable('rumus_harga_log');
+
+        $log = collect();
+        if ($logAda) {
+            $q = RumusHargaLog::with('batch')->orderByDesc('created_at')->orderByDesc('id');
+            if ($request->filled('dari'))   { $q->whereDate('created_at', '>=', $request->dari); }
+            if ($request->filled('sampai')) { $q->whereDate('created_at', '<=', $request->sampai); }
+            $log = $q->limit(500)->get();
+        }
+
+        $q = PenyesuaianHarga::with(['batch', 'product'])
+            ->whereNotNull('diterapkan_pada')
+            ->orderByDesc('diterapkan_pada')->orderByDesc('id');
+        if ($request->filled('dari'))   { $q->whereDate('diterapkan_pada', '>=', $request->dari); }
+        if ($request->filled('sampai')) { $q->whereDate('diterapkan_pada', '<=', $request->sampai); }
+        if ($request->filled('cari')) {
+            $k = '%' . trim($request->cari) . '%';
+            $q->where(function ($w) use ($k) {
+                $w->where('nama', 'like', $k)
+                  ->orWhereHas('product', fn ($p) => $p->where('label', 'like', $k)->orWhere('name', 'like', $k));
+            });
+        }
+        $harga = $q->paginate(50)->withQueryString();
+
+        return view('master::penyesuaian_harga.histori_rumus', [
+            'log'    => $log,
+            'logAda' => $logAda,
+            'harga'  => $harga,
         ]);
     }
 
@@ -75,8 +311,13 @@ class PenyesuaianHargaController extends Controller
     {
         $batch = PenyesuaianHargaBatch::findOrFail($id);
 
-        if (! $batch->isBelumFinal()) {
-            return back()->with('error', 'Pengali tidak bisa diubah karena import ini sudah diproses.');
+        if ($batch->rows()->whereNotNull('diterapkan_pada')->exists()) {
+            return back()->with('error', 'Pengali tidak bisa diubah karena sudah ada ACC Jual. Batalkan ACC Jual dulu.');
+        }
+
+        // Dokumen ditolak boleh diubah rumusnya (hanya hitungan, Master Product tidak disentuh); yang sudah dipublikasi tidak.
+        if (! $batch->isBelumFinal() && $batch->status !== PenyesuaianHargaBatch::DITOLAK) {
+            return back()->with('error', 'Pengali tidak bisa diubah karena import ini sudah dipublikasikan.');
         }
 
         // Boleh ketik koma (1,49) maupun titik (1.49).
@@ -107,12 +348,21 @@ class PenyesuaianHargaController extends Controller
             '*.max'     => 'Pengali maksimal 5.',
         ]);
 
+        $sebelum = [
+            'pengali_modul'  => $batch->pengaliModul(),
+            'pengali_lain'   => $batch->pengaliLain(),
+            'pembulatan'     => $batch->pembulatan(),
+            'harga_tambahan' => $batch->hargaTambahan(),
+        ];
+
         $batch->update([
             'pengali_modul' => $data['pengali_modul'],
             'pengali_lain'  => $data['pengali_lain'],
             'pembulatan'    => $data['pembulatan'],
             'harga_tambahan' => $data['harga_tambahan'],
         ]);
+
+        RumusHargaLog::catat($batch->fresh(), 'simpan', $sebelum);
 
         return redirect()->route('penyesuaian-harga-jual.show', $batch->id)->with('success', 'Pengali, harga tambahan, dan pembulatan harga jual disimpan. Harga jual dihitung ulang.');
     }
@@ -127,12 +377,14 @@ class PenyesuaianHargaController extends Controller
         return Pdf::loadView('master::penyesuaian_harga.pdf_jual', $data + ['batch' => $batch])
             ->setPaper('a4', 'landscape')
             ->setOptions(['enable_php' => true, 'isPhpEnabled' => true])
-            ->stream('Penyesuaian-Harga-Jual-' . $batch->id . '.pdf');
+            ->stream($this->namaBerkasPdf($batch, 'Jual'));
     }
 
     private function daftar(Request $request, bool $jual)
     {
-        $q = PenyesuaianHargaBatch::with('supplier')->withCount('rows')->orderByDesc('berlaku_mulai')->orderByDesc('id');
+        $q = PenyesuaianHargaBatch::with('supplier')
+            ->withCount(['rows', 'rows as rows_acc_count' => fn ($r) => $r->whereNotNull('disetujui_beli_pada')])
+            ->orderByDesc('berlaku_mulai')->orderByDesc('id');
         $tgl = 'COALESCE(berlaku_mulai, DATE(created_at))';
 
         if ($request->filled('tahun')) {
@@ -178,16 +430,24 @@ class PenyesuaianHargaController extends Controller
     }
 
     /** Halaman input manual: pilih produk Master lalu isi harga beli baru (tanpa file import). */
-    public function manual()
+    public function manual(Request $request)
     {
-        $produk = Product::orderBy('name')->get(['id', 'name', 'kategori', 'jenis', 'harga_beli', 'isi'])
+        // Relasi supplier - produk (diisi dari halaman Produk Supplier): dipakai untuk menyaring daftar produk per supplier
+        $perProduk = [];
+        foreach (DB::table('product_supplier')->get(['supplier_id', 'product_id']) as $r) {
+            $perProduk[$r->product_id][] = (int) $r->supplier_id;
+        }
+
+        $produk = Product::rekapTermasukBaru()->orderBy('name')->get(['id', 'name', 'kategori', 'jenis', 'harga_beli', 'isi'])
             ->map(fn ($p) => [
                 'id'       => $p->id,
                 'nama'     => $p->name,
                 'kategori' => $p->kategori ?: '-',
                 'jenis'    => $p->jenis ?: '-',
                 'beli'     => $p->harga_beli !== null ? (float) $p->harga_beli : 0,
+                'punya'    => $p->harga_beli !== null && (float) $p->harga_beli > 0,   // false = produk baru, belum pernah punya harga
                 'isi'      => max(1, (int) $p->isi),
+                'sup'      => $perProduk[$p->id] ?? [],
             ])->values();
 
         $menunggu = PenyesuaianHargaBatch::whereIn('status', [PenyesuaianHargaBatch::MENUNGGU, PenyesuaianHargaBatch::MENUNGGU_JUAL])->orderByDesc('id')->first();
@@ -197,6 +457,7 @@ class PenyesuaianHargaController extends Controller
             'batchMenunggu' => $menunggu,
             'suppliers'     => \App\Modules\Master\Models\Supplier::orderBy('nama_supplier')->get(['id', 'nama_supplier']),
             'produk'        => $produk,
+            'supplierAwal'  => (int) $request->input('supplier', 0),   // ?supplier=ID dari halaman Produk Supplier
         ]);
     }
 
@@ -233,7 +494,10 @@ class PenyesuaianHargaController extends Controller
                 'no_ra'         => PenyesuaianHargaBatch::buatNoRa(),
                 'supplier_id'   => (int) $request->input('supplier_id'),
                 'judul'         => $request->filled('judul') ? trim($request->input('judul')) : null,
-                'nomor_surat'   => $request->input('nomor_surat'),
+                // kosong = nomor surat otomatis (urut/KODE SUPPLIER/HB/bulan romawi/tahun)
+                'nomor_surat'   => filled(trim((string) $request->input('nomor_surat')))
+                    ? trim($request->input('nomor_surat'))
+                    : PenyesuaianHargaBatch::buatNomorSurat((int) $request->input('supplier_id'), $request->input('tanggal_surat')),
                 'tanggal_surat' => $request->input('tanggal_surat'),
                 'berlaku_mulai' => $request->input('berlaku_mulai'),
                 'catatan'       => $request->input('catatan'),
@@ -283,18 +547,162 @@ class PenyesuaianHargaController extends Controller
         $batch = PenyesuaianHargaBatch::with(['files', 'creator', 'reviewer', 'supplier'])->findOrFail($id);
         $data  = $this->dataTampilan($request, $batch);
 
-        $bolehReview = $batch->isMenunggu() && Auth::user()->isAdmin()
+        // ACC Beli boleh bertahap: baris yang belum di-ACC tetap bisa disusulkan selama ACC Jual belum dilakukan
+        $sisaBeli = $this->sisaAccBeli($batch);
+        $bolehReview = $batch->isBelumFinal() && $sisaBeli > 0 && Auth::user()->isAdmin()
             && (self::BOLEH_SETUJUI_SENDIRI || $batch->created_by !== Auth::id());
 
+        // Rekap baris "Beda dari 2024" (tampilan ?rekap=beda, unduh Excel ?export=beda). Tanpa route baru.
+        $modeRekap = $request->get('rekap') === 'beda' || $request->get('export') === 'beda';
+        $rekapBeda = $modeRekap ? $this->susunRekapBeda($request, $data) : null;
+        if ($request->get('export') === 'beda') {
+            return $this->unduhRekapBeda($batch, $rekapBeda);
+        }
+
         return view('master::penyesuaian_harga.show', $data + [
+            'modeRekap'    => $request->get('rekap') === 'beda',
+            'rekapBeda'    => $rekapBeda,
             'batch'        => $batch,
             'bolehReview'  => $bolehReview,
+            'sisaBeli'     => $sisaBeli,
+            'sudahBeli'    => $batch->rows()->whereNotNull('disetujui_beli_pada')->count(),
             'suppliers'    => \App\Modules\Master\Models\Supplier::orderBy('nama_supplier')->get(['id', 'nama_supplier']),
             'pengaliModul' => $batch->pengaliModul(),
             'pembulatan'   => $batch->pembulatan(),
             'hargaTambahan' => $batch->hargaTambahan(),
             'pengaliLain'  => $batch->pengaliLain(),
+            // dropdown "cocokkan ke produk Master" untuk baris yang produknya belum ketemu (hanya sebelum ACC Beli)
+            'opsiProduk'   => $batch->isMenunggu() ? $this->opsiProdukMaster() : collect(),
         ]);
+    }
+
+    /**
+     * Daftar produk yang statusnya "Beda dari 2024" (harga 2024 percetakan <> Harga Beli aplikasi),
+     * mengikuti filter kelompok & cari nama yang sama dengan tabel utama, plus filter arah selisih dan urutan.
+     */
+    private function susunRekapBeda(Request $request, array $data): array
+    {
+        $arah = in_array($request->get('arah'), ['tinggi', 'rendah'], true) ? $request->get('arah') : null;
+        $urut = in_array($request->get('urut'), ['no', 'selisih', 'nama'], true) ? $request->get('urut') : 'no';
+
+        $semua = [];
+        foreach ($data['rows'] as $r) {
+            if (($data['status'][$r->id] ?? null) !== 'beda') {
+                continue;
+            }
+            $p   = $data['produk'][$r->id] ?? null;
+            $app = $p ? $r->hargaBeliLama($p) : null;
+            $app = $app !== null ? (float) $app : null;
+            $h24 = (float) $r->harga_2024;
+            $h26 = (float) $r->harga_2026;
+
+            $semua[] = [
+                'no'      => $r->no,
+                'grup'    => $r->grup,
+                'nama'    => $r->nama,
+                'master'  => $p ? $p->name : null,
+                'label'   => $p ? $p->label : null,
+                'h24'     => $h24,
+                'app'     => $app,
+                'selisih' => $app !== null ? $app - $h24 : null,
+                'h26'     => $h26,
+                'naik'    => $h24 > 0 ? ($h26 - $h24) / $h24 * 100 : null,
+            ];
+        }
+
+        $tinggi = collect($semua)->filter(fn ($x) => $x['selisih'] !== null && $x['selisih'] > 0)->count();
+        $rendah = collect($semua)->filter(fn ($x) => $x['selisih'] !== null && $x['selisih'] < 0)->count();
+        $perGrup = collect($semua)->groupBy('grup')->map->count()->all();
+
+        $baris = collect($semua);
+        if ($arah) {
+            $baris = $baris->filter(fn ($x) => $x['selisih'] !== null && ($arah === 'tinggi' ? $x['selisih'] > 0 : $x['selisih'] < 0));
+        }
+        if ($urut === 'selisih') {
+            $baris = $baris->sortByDesc(fn ($x) => abs((float) ($x['selisih'] ?? 0)));
+        } elseif ($urut === 'nama') {
+            $baris = $baris->sortBy(fn ($x) => mb_strtolower($x['nama']));
+        }
+
+        return [
+            'baris'       => $baris->values()->all(),
+            'total_beda'  => count($semua),
+            'tinggi'      => $tinggi,
+            'rendah'      => $rendah,
+            'per_grup'    => $perGrup,
+            'total_selisih' => $baris->sum(fn ($x) => (float) ($x['selisih'] ?? 0)),
+        ];
+    }
+
+    private function unduhRekapBeda(PenyesuaianHargaBatch $batch, array $rekap)
+    {
+        $judul = ['No', 'Kelompok', 'Nama Produk (Percetakan)', 'Produk Master', 'Label', 'Harga 2024 Percetakan', 'Harga 2024 Aplikasi (Harga Beli)', 'Selisih (Aplikasi - Percetakan)', 'Harga 2026 Pengajuan', 'Kenaikan % (2026 vs 2024)'];
+        $rows = [];
+        foreach ($rekap['baris'] as $x) {
+            $rows[] = [
+                $x['no'], $x['grup'], $x['nama'], $x['master'], $x['label'],
+                $x['h24'], $x['app'], $x['selisih'], $x['h26'],
+                $x['naik'] !== null ? round($x['naik'], 2) : null,
+            ];
+        }
+
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Modules\Master\Exports\RekapPenyesuaianHargaExport($judul, $rows),
+            'Rekap-Beda-dari-2024-' . preg_replace('/[^A-Za-z0-9_-]+/', '-', (string) ($batch->no_ra ?: $batch->id)) . '.xlsx'
+        );
+    }
+
+    /** Pilihan dropdown "cocokkan ke produk Master" (id + teks), dipakai halaman Beli dan Jual. */
+    private function opsiProdukMaster()
+    {
+        return Product::orderBy('name')->get(['id', 'name', 'label', 'jenis'])
+            ->map(fn ($p) => ['id' => $p->id, 't' => trim($p->name . ($p->label ? ' (' . $p->label . ')' : '') . ($p->jenis ? ' - ' . $p->jenis : ''))])->values();
+    }
+
+    /** Pilih manual produk Master untuk satu baris (mis. nama di PDF salah ketik). Hanya sebelum ACC Beli. */
+    public function cocokkanProduk(Request $request, int $id, int $baris)
+    {
+        $batch = PenyesuaianHargaBatch::findOrFail($id);
+        if (! $batch->isBelumFinal()) {
+            return back()->with('error', 'Produk hanya bisa dicocokkan selama import belum final (belum dipublikasi / ditolak).');
+        }
+
+        $request->validate(['product_id' => ['required', 'integer', 'exists:products,id']], [
+            'product_id.required' => 'Pilih produk dari dropdown.',
+            'product_id.exists'   => 'Produk tidak ditemukan di Master.',
+        ]);
+
+        $r = $batch->rows()->findOrFail($baris);
+        if ($r->diterapkan_pada || $r->disetujui_beli_pada) {
+            return back()->with('error', 'Baris ini sudah di-ACC, tidak bisa diubah.');
+        }
+
+        $namaDokumen = (string) $r->nama;
+        $r->product_id = (int) $request->input('product_id');
+        $p = Product::find($r->product_id);
+        // Nama di baris dibetulkan mengikuti nama produk Master (nama lama disebut di pesan di bawah)
+        if ($p && trim((string) $p->name) !== '') {
+            $r->nama = mb_substr((string) $p->name, 0, 200);
+        }
+        $r->save();
+
+        $ganti = $p && $namaDokumen !== (string) $r->nama;
+
+        return back()->with('success', 'Baris "' . e($namaDokumen) . '" dicocokkan ke produk <b>' . e($p->name ?? '') . '</b>' . ($p && $p->label ? ' (' . e($p->label) . ')' : '') . '.'
+            . ($ganti ? ' Nama di baris diganti menjadi nama Master.' : ''));
+    }
+
+    /** Nama file PDF, mis. "Penyesuaian-Harga-Jual-Produk Suplier MBA_2026.pdf" (MBA = singkatan nama supplier). */
+    private function namaBerkasPdf(PenyesuaianHargaBatch $batch, string $jenis): string
+    {
+        $nama  = preg_replace('/^\s*(PT|CV|UD)\b\.?\s*/i', '', (string) ($batch->supplier->nama_supplier ?? ''));
+        $kata  = preg_split('/[^\pL\pN]+/u', $nama, -1, PREG_SPLIT_NO_EMPTY);
+        $singkat = count($kata) > 1
+            ? mb_strtoupper(implode('', array_map(fn ($k) => mb_substr($k, 0, 1), $kata)))
+            : ($kata[0] ?? '');
+        $tahun = ($batch->berlaku_mulai ?? $batch->created_at)->format('Y');
+
+        return 'Penyesuaian-Harga-' . $jenis . '-Produk' . ($singkat !== '' ? ' Suplier ' . $singkat : '') . '_' . $tahun . '.pdf';
     }
 
     /** Unduh PDF tabel yang sedang tampil (filter ikut terbawa). */
@@ -327,7 +735,9 @@ class PenyesuaianHargaController extends Controller
 
         return Pdf::loadView('master::penyesuaian_harga.pdf', $data + ['batch' => $batch, 'prat' => $prat, 'persenPdf' => $persenPdf])
             ->setPaper('a4', 'landscape')
-            ->stream('Penyesuaian-Harga' . ($batch ? '-' . $batch->id : '') . '.pdf');
+            // dibutuhkan untuk footer nomor halaman (skrip di pdf.blade.php)
+            ->setOptions(['enable_php' => true, 'isPhpEnabled' => true])
+            ->stream($this->namaBerkasPdf($batch, 'Beli'));
     }
 
     /** Import 3 file: surat permohonan + data perubahan Modul & Raport + data perubahan Seragam/Tas/KPK. */
@@ -444,7 +854,10 @@ class PenyesuaianHargaController extends Controller
                 'no_ra'         => PenyesuaianHargaBatch::buatNoRa(),
                 'supplier_id'   => (int) $request->input('supplier_id'),
                 'judul'         => $request->filled('judul') ? trim($request->input('judul')) : null,
-                'nomor_surat'   => $nomor,
+                // tidak diisi & tidak terbaca dari PDF = nomor surat otomatis
+                'nomor_surat'   => filled(trim((string) $nomor))
+                    ? trim($nomor)
+                    : PenyesuaianHargaBatch::buatNomorSurat((int) $request->input('supplier_id'), $tanggal),
                 'tanggal_surat' => $tanggal,
                 'berlaku_mulai' => $request->input('berlaku_mulai'),
                 'catatan'       => $request->input('catatan'),
@@ -510,27 +923,70 @@ class PenyesuaianHargaController extends Controller
         return redirect()->route('penyesuaian-harga.show', $batch->id)->with('success', $pesan);
     }
 
-    /** ACC BELI: baris terpilih disetujui. Harga BELI langsung masuk ke Master Product; harga jual tetap lama sampai ACC Jual. */
+    private const PESAN_KEPUTUSAN = [
+        'keputusan.required' => 'Pilih ✓ atau ✗ pada setiap produk dulu.',
+        'keputusan.min'      => 'Pilih ✓ atau ✗ pada setiap produk dulu.',
+    ];
+
+    private const PESAN_KOLOM = 'Kolom database untuk penolakan per produk belum ada. Jalankan SQL ditolak_beli_pada / ditolak_jual_pada (atau php artisan migrate) dulu.';
+
+    private function kolomTolakAda(): bool
+    {
+        return Schema::hasColumn('penyesuaian_harga', 'ditolak_beli_pada')
+            && Schema::hasColumn('penyesuaian_harga', 'ditolak_jual_pada');
+    }
+
+    /** Keputusan per baris dari tombol ✓ / ✗: [id baris => 'acc' | 'tolak']. */
+    private function bacaKeputusan(Request $request): array
+    {
+        $hasil = [];
+        foreach ((array) $request->input('keputusan', []) as $id => $v) {
+            if ($v === 'acc' || $v === 'tolak') {
+                $hasil[(int) $id] = $v;
+            }
+        }
+
+        return $hasil;
+    }
+
+    /** Semua baris yang wajib diputuskan harus sudah dipilih; kalau belum, tidak ada yang disimpan. */
+    private function pastikanLengkap($rows, array $keputusan): void
+    {
+        $kurang = $rows->filter(fn ($r) => ! isset($keputusan[$r->id]));
+        if ($kurang->isNotEmpty()) {
+            throw new \RuntimeException('Belum disimpan: masih ' . $kurang->count() . ' produk belum dipilih ✓ atau ✗ (mis. '
+                . $kurang->take(3)->pluck('nama')->implode(', ') . ').');
+        }
+    }
+
+    /**
+     * ACC BELI: setiap baris diputuskan ✓ (acc) atau ✗ (tolak), disimpan sekali submit.
+     * ✓ = Harga BELI langsung masuk ke Master Product; ✗ = harga tidak berubah. Harga jual tetap lama sampai ACC Jual.
+     */
     public function setujui(Request $request, int $id)
     {
         $request->validate([
             'catatan' => ['nullable', 'string', 'max:500'],
-            'ids'     => ['required', 'array', 'min:1'],
-            'ids.*'   => ['integer'],
+            'keputusan'   => ['required', 'array', 'min:1'],
+            'keputusan.*' => ['in:acc,tolak'],
             'tanggal_acc' => ['required', 'date', 'before_or_equal:today'],
             'bukti_acc'   => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'], // TODO: nanti diwajibkan (dokumen bertanda tangan)
-        ], self::PESAN_ACC + ['ids.required' => 'Centang minimal satu produk yang mau disetujui.', 'ids.min' => 'Centang minimal satu produk yang mau disetujui.']);
+        ], self::PESAN_ACC + self::PESAN_KEPUTUSAN);
 
-        $dipilih = array_map('intval', $request->input('ids'));
+        if (! $this->kolomTolakAda()) {
+            return back()->with('error', self::PESAN_KOLOM);
+        }
+        $keputusan = $this->bacaKeputusan($request);
 
         try {
             $jumlah = 0;
+            $ditolak = 0;
 
-            DB::transaction(function () use ($request, $id, $dipilih, &$jumlah) {
+            DB::transaction(function () use ($request, $id, $keputusan, &$jumlah, &$ditolak) {
                 $batch = PenyesuaianHargaBatch::lockForUpdate()->findOrFail($id);
 
-                if (! $batch->isMenunggu()) {
-                    throw new \RuntimeException('ACC Beli untuk import ini sudah diproses.');
+                if (! $batch->isBelumFinal()) {
+                    throw new \RuntimeException('Import ini sudah final (dipublikasikan atau ditolak), ACC Beli tidak bisa ditambah.');
                 }
                 if (! self::BOLEH_SETUJUI_SENDIRI && $batch->created_by === Auth::id()) {
                     throw new \RuntimeException('Import tidak boleh di-ACC oleh orang yang meng-importnya.');
@@ -538,15 +994,32 @@ class PenyesuaianHargaController extends Controller
 
                 // ACC Beli berdiri sendiri: Harga Beli langsung masuk ke Master Product (kolom harga beli / NILAI HARGA Supplier).
                 // Harga Jual TIDAK disentuh; baru berubah setelah ACC Jual.
-                $rowsPilih = $batch->rows()->whereIn('id', $dipilih)->whereNull('diterapkan_pada')->get();
-                $peta = $this->produkPerBaris($rowsPilih);
+                // Baris yang sudah diputuskan sebelumnya tidak diproses ulang.
+                // Wajib diputuskan: produk ketemu dan harga belinya belum sama dengan harga penyesuaian
+                $wajib = $this->barisPerluBeli($batch);
+                $peta = $this->produkPerBaris($wajib);
+                if ($wajib->isEmpty()) {
+                    throw new \RuntimeException('Tidak ada produk yang perlu diputuskan.');
+                }
+                $this->pastikanLengkap($wajib, $keputusan);
+
                 $jumlah = 0;
-                foreach ($rowsPilih as $r) {
-                    $p = $peta[$r->id]['produk'] ?? null;
-                    $p = $p ? Product::lockForUpdate()->find($p->id) : null;
+                $ditolak = 0;
+                foreach ($wajib as $r) {
+                    if ($keputusan[$r->id] === 'tolak') {
+                        $r->ditolak_beli_pada = now();
+                        $r->save();
+                        $ditolak++;
+                        continue;
+                    }
+                    $p = $peta[$r->id]['produk'];
+                    $p = Product::lockForUpdate()->find($p->id);
+                    if (! $p) {
+                        continue;
+                    }
 
                     $r->disetujui_beli_pada = now();
-                    if ($p && ! $r->beliDiterapkan() && ! $this->sudahMengikuti2026($r, $p)) {
+                    if (! $r->beliDiterapkan() && ! $this->sudahMengikuti2026($r, $p)) {
                         $r->product_id = $p->id;
                         $r->harga_beli_sebelum = $p->harga_beli;
                         // update langsung (tanpa event model) supaya harga jual benar-benar tidak tersentuh
@@ -560,17 +1033,24 @@ class PenyesuaianHargaController extends Controller
                     $jumlah++;
                 }
 
-                if ($jumlah === 0) {
-                    throw new \RuntimeException('Tidak ada produk terpilih yang bisa disetujui.');
+                $status = $this->hitungStatus($batch);
+                $ubah = ['status' => $status];
+                if ($jumlah > 0) {
+                    $ubah += [
+                        'acc_beli_by'      => Auth::id(),
+                        'acc_beli_at'      => now(),
+                        'tanggal_acc_beli' => $request->input('tanggal_acc'),
+                        'catatan_beli'     => $request->filled('catatan') ? $request->input('catatan') : $batch->catatan_beli,
+                    ];
                 }
-
-                $batch->update([
-                    'status'       => PenyesuaianHargaBatch::MENUNGGU_JUAL,
-                    'acc_beli_by'  => Auth::id(),
-                    'acc_beli_at'  => now(),
-                    'tanggal_acc_beli' => $request->input('tanggal_acc'),
-                    'catatan_beli' => $request->input('catatan'),
-                ]);
+                if ($status === PenyesuaianHargaBatch::DITOLAK) {
+                    $ubah += [
+                        'reviewed_by'    => Auth::id(),
+                        'reviewed_at'    => now(),
+                        'catatan_review' => $request->filled('catatan') ? $request->input('catatan') : 'Keputusan Beli dan Jual sudah lengkap, tanpa ACC Jual',
+                    ];
+                }
+                $batch->update($ubah);
             });
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
@@ -578,7 +1058,326 @@ class PenyesuaianHargaController extends Controller
 
         $this->simpanBuktiAcc(PenyesuaianHargaBatch::findOrFail($id), 'beli', $request->file('bukti_acc'));
 
-        return back()->with('success', "ACC Beli selesai untuk <b>{$jumlah}</b> produk. Harga beli sudah masuk ke Master Product; harga jual tetap harga lama sampai di-ACC Jual (menu Penyesuaian Harga &rarr; Jual).");
+        $pesan = "Keputusan Beli disimpan: <b>{$jumlah}</b> produk di-ACC, <b>{$ditolak}</b> ditolak.";
+        $pesan .= $jumlah > 0
+            ? ' Harga beli yang di-ACC sudah masuk ke Master Product. Harga jual tidak ikut berubah (diputuskan terpisah di menu Quotation &rarr; Jual).'
+            : ' Harga di Master Product tidak berubah.';
+
+        return back()->with('success', $pesan);
+    }
+
+    private const PESAN_BATAL = [
+        'alasan.required' => 'Alasan pembatalan wajib diisi.',
+        'alasan.min'      => 'Alasan pembatalan minimal 5 huruf.',
+    ];
+
+    /** Batalkan ACC Beli: Harga Beli di Master Product kembali ke harga sebelum ACC, import bisa diperbaiki lalu di-ACC ulang. */
+    public function batalAccBeli(Request $request, int $id)
+    {
+        $request->validate(['alasan' => ['required', 'string', 'min:5', 'max:200']], self::PESAN_BATAL);
+
+        try {
+            $kembali = 0;
+            $dilewati = [];
+
+            DB::transaction(function () use ($request, $id, &$kembali, &$dilewati) {
+                $batch = PenyesuaianHargaBatch::lockForUpdate()->findOrFail($id);
+
+                // boleh juga saat dokumen berstatus ditolak karena Jual: ACC Beli berdiri sendiri
+                $adaTolak = $this->kolomTolakAda() && $batch->rows()->whereNotNull('ditolak_beli_pada')->exists();
+                if (! $adaTolak && ! $batch->rows()->whereNotNull('disetujui_beli_pada')->exists()) {
+                    throw new \RuntimeException('Belum ada keputusan Beli yang bisa dibatalkan.');
+                }
+
+                $rows = $batch->rows()->whereNotNull('disetujui_beli_pada')->get();
+                $peta = $this->produkPerBaris($rows);
+
+                foreach ($rows as $r) {
+                    $p = $peta[$r->id]['produk'] ?? null;
+                    $p = $p ? Product::lockForUpdate()->find($p->id) : null;
+
+                    // Harga ditulis oleh ACC ini? (produk baru: harga sebelumnya kosong, dikenali dari penanda batch)
+                    $ditulis = $p && ($r->harga_beli_sebelum !== null || (int) $p->harga_batch_id === $batch->id);
+
+                    if ($ditulis) {
+                        if (round((float) $p->harga_beli) === round((float) $r->harga_2026)) {
+                            // penanda dikembalikan ke penyesuaian yang sudah diterapkan sebelumnya (kalau ada)
+                            $dulu = PenyesuaianHarga::where('product_id', $p->id)->where('batch_id', '!=', $batch->id)
+                                ->whereNotNull('diterapkan_pada')->orderByDesc('diterapkan_pada')->first();
+                            // update langsung (tanpa event model) supaya harga jual tidak ikut terisi otomatis
+                            $ubah = ['harga_beli' => $r->harga_beli_sebelum];
+                            // kalau ACC Jual import ini masih berlaku, penanda produk tetap milik import ini
+                            if (! $r->diterapkan_pada) {
+                                $ubah['harga_batch_id']    = $dulu?->batch_id;
+                                $ubah['harga_diubah_pada'] = $dulu?->diterapkan_pada;
+                            }
+                            Product::whereKey($p->id)->update($ubah);
+                            $kembali++;
+                        } else {
+                            $dilewati[] = $r->nama;   // sudah diubah lagi setelah ACC: jangan ditimpa
+                        }
+                    }
+
+                    $r->disetujui_beli_pada = null;
+                    $r->harga_beli_sebelum = null;
+                    $r->save();
+                }
+
+                if ($this->kolomTolakAda()) {
+                    $batch->rows()->update(['ditolak_beli_pada' => null]);
+                }
+
+                $batch->update([
+                    'status'           => $this->hitungStatus($batch),
+                    'acc_beli_by'      => null,
+                    'acc_beli_at'      => null,
+                    'tanggal_acc_beli' => null,
+                    'catatan_beli'     => null,
+                ]);
+
+                RumusHargaLog::catat($batch, 'batal_beli', null, 'ACC Beli dibatalkan, ' . $kembali . ' harga dikembalikan. Alasan: ' . $request->input('alasan'));
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', "ACC Beli dibatalkan. Harga beli <b>{$kembali}</b> produk kembali ke harga sebelumnya." . $this->pesanDilewati($dilewati));
+    }
+
+    /** Batalkan ACC Jual: Harga Jual kembali ke harga sebelum ACC Jual. ACC Beli tetap berlaku. */
+    public function batalAccJual(Request $request, int $id)
+    {
+        $request->validate(['alasan' => ['required', 'string', 'min:5', 'max:200']], self::PESAN_BATAL);
+
+        try {
+            $kembali = 0;
+            $dilewati = [];
+
+            DB::transaction(function () use ($request, $id, &$kembali, &$dilewati) {
+                $batch = PenyesuaianHargaBatch::lockForUpdate()->findOrFail($id);
+
+                if ($batch->status === PenyesuaianHargaBatch::DITOLAK) {
+                    throw new \RuntimeException('Import ini berstatus Ditolak. Batalkan penolakannya dulu.');
+                }
+                $adaTolak = $this->kolomTolakAda() && $batch->rows()->whereNotNull('ditolak_jual_pada')->exists();
+                if (! $adaTolak && ! $batch->rows()->whereNotNull('diterapkan_pada')->exists()) {
+                    throw new \RuntimeException('Belum ada keputusan Jual yang bisa dibatalkan.');
+                }
+                if ($this->adaBatchLebihBaru($batch)) {
+                    throw new \RuntimeException('Tidak bisa dibatalkan karena ada perubahan harga lain yang lebih baru atau masih berjalan.');
+                }
+
+                $rows = $batch->rows()->whereNotNull('diterapkan_pada')->get();
+                foreach ($rows as $r) {
+                    $p = $r->product_id ? Product::lockForUpdate()->find($r->product_id) : null;
+                    if ($p) {
+                        if (round((float) $p->harga_jual) === round((float) $r->harga_jual_baru)) {
+                            $ubah = ['harga_jual' => $r->harga_jual_sebelum];
+                            // produk baru (belum punya harga sama sekali sebelumnya): keluar lagi dari Rekap sampai di-ACC Jual
+                            if ($r->harga_jual_sebelum === null && $r->harga_beli_sebelum === null && Schema::hasColumn('products', 'belum_acc')) {
+                                $ubah['belum_acc'] = 1;
+                            }
+                            Product::whereKey($p->id)->update($ubah);
+                            $kembali++;
+                        } else {
+                            $dilewati[] = $r->nama;
+                        }
+                    }
+
+                    // Import ini hanya mengubah harga jual produk ini: penanda produk dikembalikan ke yang sebelumnya
+                    if ($p && ! $r->beliSudahMasuk()) {
+                        $dulu = PenyesuaianHarga::where('product_id', $p->id)->where('batch_id', '!=', $batch->id)
+                            ->whereNotNull('diterapkan_pada')->orderByDesc('diterapkan_pada')->first();
+                        Product::whereKey($p->id)->update([
+                            'harga_batch_id'    => $dulu?->batch_id,
+                            'harga_diubah_pada' => $dulu?->diterapkan_pada,
+                        ]);
+                    }
+
+                    $r->harga_jual_sebelum = null;
+                    $r->harga_jual_baru = null;
+                    $r->diterapkan_pada = null;
+                    $r->save();
+                }
+
+                if ($this->kolomTolakAda()) {
+                    $batch->rows()->update(['ditolak_jual_pada' => null]);
+                }
+
+                $batch->update([
+                    'status'           => $this->hitungStatus($batch),
+                    'reviewed_by'      => null,
+                    'reviewed_at'      => null,
+                    'published_at'     => null,
+                    'tanggal_acc_jual' => null,
+                    'catatan_review'   => null,
+                ]);
+
+                RumusHargaLog::catat($batch, 'batal_jual', null, 'ACC Jual dibatalkan, ' . $kembali . ' harga dikembalikan. Alasan: ' . $request->input('alasan'));
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', "ACC Jual dibatalkan. Harga jual <b>{$kembali}</b> produk kembali ke harga sebelumnya." . $this->pesanDilewati($dilewati));
+    }
+
+    /** Membuka lagi import yang ditolak. Tolak tidak mengubah harga, jadi di sini juga tidak ada harga yang diubah. */
+    public function batalTolak(Request $request, int $id)
+    {
+        $request->validate(['alasan' => ['required', 'string', 'min:5', 'max:200']], self::PESAN_BATAL);
+
+        try {
+            $status = DB::transaction(function () use ($request, $id) {
+                $batch = PenyesuaianHargaBatch::lockForUpdate()->findOrFail($id);
+                if ($batch->status !== PenyesuaianHargaBatch::DITOLAK) {
+                    throw new \RuntimeException('Import ini tidak berstatus Ditolak.');
+                }
+
+                if ($this->kolomTolakAda()) {
+                    // keputusan di tahap yang belum menghasilkan ACC dikosongkan supaya bisa dipilih ulang
+                    if (! $batch->rows()->whereNotNull('diterapkan_pada')->exists()) {
+                        $batch->rows()->update(['ditolak_jual_pada' => null]);
+                    }
+                    if (! $batch->rows()->whereNotNull('disetujui_beli_pada')->exists()) {
+                        $batch->rows()->update(['ditolak_beli_pada' => null]);
+                    }
+                }
+                $status = $this->hitungStatus($batch);
+
+                $batch->update([
+                    'status'         => $status,
+                    'reviewed_by'    => null,
+                    'reviewed_at'    => null,
+                    'catatan_review' => null,
+                ]);
+
+                RumusHargaLog::catat($batch, 'batal_tolak', null, 'Penolakan dibatalkan. Alasan: ' . $request->input('alasan'));
+
+                return $status;
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Penolakan dibatalkan. Import ini kembali ' .
+            ($status === PenyesuaianHargaBatch::MENUNGGU_JUAL ? 'menunggu ACC Jual.' : 'menunggu ACC Beli.') .
+            ' Harga di Master Product tidak berubah.');
+    }
+
+    /**
+     * Keterangan di bawah setiap nominal pada halaman Beli dan Jual: tahun harga + tanggal rilis (tanggal ACC).
+     * Harga lama: dari penyesuaian sebelumnya yang sudah di-ACC; belum pernah = harga 2024 (tanpa tanggal rilis).
+     */
+    private function ketHarga($rows, array $produk, array $sudah26, ?PenyesuaianHargaBatch $batch): array
+    {
+        if (! $batch) {
+            return [];
+        }
+
+        $tgl    = fn ($d) => $d ? \Carbon\Carbon::parse($d)->format('d/m/Y') : '-';
+        $urutan = fn ($b) => ($b->berlaku_mulai ?? $b->created_at)->format('Y-m-d') . sprintf('%08d', $b->id);
+        $tahun  = fn ($b) => ($b->berlaku_mulai ?? $b->created_at)->format('Y');
+
+        // penyesuaian sebelum import ini, terbaru di depan
+        $riwayat = PenyesuaianHarga::with('batch')
+            ->whereIn('product_id', collect($produk)->pluck('id')->unique()->values())
+            ->where('batch_id', '!=', $batch->id)
+            ->where(fn ($q) => $q->whereNotNull('disetujui_beli_pada')->orWhereNotNull('diterapkan_pada'))
+            ->get()
+            ->filter(fn ($x) => $x->batch && $urutan($x->batch) < $urutan($batch))
+            ->sortByDesc(fn ($x) => $urutan($x->batch))
+            ->groupBy('product_id');
+
+        $berlaku = 'Berlaku ' . $tgl($batch->berlaku_mulai ?? $batch->created_at);
+        $hasil = [];
+        foreach ($rows as $r) {
+            $p    = $produk[$r->id] ?? null;
+            $dulu = $p ? ($riwayat[$p->id] ?? collect()) : collect();
+            $awal = ['tahun' => '2024', 'ket' => null];   // harga 2024: tanpa tanggal rilis
+
+            $b = $dulu->first(fn ($x) => $x->beliSudahMasuk());
+            $beliLama = $b ? ['tahun' => $tahun($b->batch), 'ket' => 'Rilis ' . $tgl($b->batch->tanggal_acc_beli ?? $b->batch->acc_beli_at)] : $awal;
+            $j = $dulu->first(fn ($x) => $x->diterapkan_pada !== null);
+            $jualLama = $j ? ['tahun' => $tahun($j->batch), 'ket' => 'Rilis ' . $tgl($j->batch->tanggal_acc_jual ?? $j->batch->published_at)] : $awal;
+
+            $beliOk = $r->beliSudahMasuk();
+            $hasil[$r->id] = [
+                'dokumen'   => $beliLama,
+                // harga beli di aplikasi sudah sama dengan harga penyesuaian: tahunnya ikut tahun yang baru
+                'beli_lama' => ($sudah26[$r->id] ?? false) ? ['tahun' => $tahun($batch), 'ket' => $berlaku] : $beliLama,
+                'jual_lama' => $jualLama,
+                'beli_baru' => ['tahun' => $tahun($batch), 'ket' => $beliOk ? 'Rilis ' . $tgl($batch->tanggal_acc_beli ?? $batch->acc_beli_at) : $berlaku],
+                'jual_baru' => ['tahun' => $tahun($batch), 'ket' => $r->diterapkan_pada ? 'Rilis ' . $tgl($batch->tanggal_acc_jual ?? $batch->published_at) : $berlaku],
+            ];
+        }
+
+        return $hasil;
+    }
+
+    /** Ada import lain yang di-ACC Jual sesudah import ini? */
+    private function adaBatchLebihBaru(PenyesuaianHargaBatch $batch): bool
+    {
+        // hanya import yang ACC Jual-nya lebih baru; yang masih menunggu belum mengubah harga jual
+        return PenyesuaianHargaBatch::where('id', '!=', $batch->id)
+            ->where('published_at', '>', $batch->published_at)->exists();
+    }
+
+    private function pesanDilewati(array $nama): string
+    {
+        if (! $nama) {
+            return '';
+        }
+
+        return ' <b>' . count($nama) . '</b> produk tidak dikembalikan karena harganya sudah diubah lagi: '
+            . e(implode(', ', array_slice($nama, 0, 5))) . (count($nama) > 5 ? ', dll.' : '.');
+    }
+
+    /** Jumlah baris yang masih bisa di-ACC Beli (produk ketemu, belum di-ACC, harga beli belum sama dengan 2026). */
+    private function sisaAccBeli(PenyesuaianHargaBatch $batch): int
+    {
+        return $batch->isBelumFinal() ? $this->barisPerluBeli($batch)->count() : 0;
+    }
+
+    /** Baris yang belum diputuskan di tahap Beli. */
+    private function barisPerluBeli(PenyesuaianHargaBatch $batch)
+    {
+        $rows = $batch->rows()->get()->reject(fn ($r) => $r->beliSudahMasuk() || $r->ditolak_beli_pada !== null);
+        $peta = $this->produkPerBaris($rows);
+
+        return $rows->filter(function ($r) use ($peta) {
+            $p = $peta[$r->id]['produk'] ?? null;
+
+            return $p && ! $this->sudahMengikuti2026($r, $p);
+        });
+    }
+
+    /** Baris yang belum diputuskan di tahap Jual (tidak tergantung ACC Beli). */
+    private function barisPerluJual(PenyesuaianHargaBatch $batch)
+    {
+        $rows = $batch->rows()->get()->reject(fn ($r) => $r->diterapkan_pada !== null || $r->ditolak_jual_pada !== null);
+        $peta = $this->produkPerBaris($rows);
+
+        return $rows->filter(fn ($r) => (bool) ($peta[$r->id]['produk'] ?? null));
+    }
+
+    /**
+     * Status dokumen dari dua tahap yang berdiri sendiri:
+     * Beli belum lengkap = menunggu; Beli lengkap, Jual belum = menunggu_jual;
+     * keduanya lengkap = dipublikasi (ada ACC Jual) atau ditolak (tanpa ACC Jual).
+     */
+    private function hitungStatus(PenyesuaianHargaBatch $batch): string
+    {
+        if ($this->barisPerluBeli($batch)->isNotEmpty()) {
+            return PenyesuaianHargaBatch::MENUNGGU;
+        }
+        if ($this->barisPerluJual($batch)->isNotEmpty()) {
+            return PenyesuaianHargaBatch::MENUNGGU_JUAL;
+        }
+
+        return $batch->rows()->whereNotNull('diterapkan_pada')->exists()
+            ? PenyesuaianHargaBatch::DIPUBLIKASI
+            : PenyesuaianHargaBatch::DITOLAK;
     }
 
     /**
@@ -670,109 +1469,198 @@ class PenyesuaianHargaController extends Controller
         return back()->with('success', "Harga 2026 dikembalikan ke angka dokumen untuk <b>{$jumlah}</b> produk.");
     }
 
-    /** ACC JUAL: harga beli (= harga 2026) dan harga jual baru dipublikasikan ke Master Product. Hanya baris yang sudah di-ACC Beli. */
+    /** ACC JUAL: harga jual baru dipublikasikan ke Master Product (harga beli sudah masuk sejak ACC Beli). Hanya baris yang sudah di-ACC Beli. */
+    /**
+     * Simpan harga jual MANUAL (per satuan, tanpa rumus) untuk baris yang diisi. Kolom dikosongkan = kembali ke rumus.
+     * Hanya selama import belum dipublikasi, dan hanya baris yang belum berlaku.
+     */
+    public function simpanHargaManual(Request $request, int $id)
+    {
+        $request->validate([
+            'harga_manual'   => ['required', 'array'],
+            'harga_manual.*' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+        ], ['harga_manual.*.numeric' => 'Harga manual harus berupa angka.', 'harga_manual.*.min' => 'Harga manual tidak boleh minus.']);
+
+        $batch = PenyesuaianHargaBatch::findOrFail($id);
+        if (! ($batch->isMenunggu() || $batch->isMenungguJual())) {
+            return back()->with('error', 'Harga manual hanya bisa diubah sebelum import ini dipublikasi.');
+        }
+
+        $diisi = 0;
+        $dikosongkan = 0;
+        foreach ($request->input('harga_manual') as $rid => $nilai) {
+            $r = PenyesuaianHarga::where('batch_id', $id)->whereNull('diterapkan_pada')->find((int) $rid);
+            if (! $r) {
+                continue;
+            }
+            $nilai = is_string($nilai) ? trim($nilai) : $nilai;
+            $baru = ($nilai === null || $nilai === '') ? null : round((float) $nilai, 2);
+            if ($baru === null && $r->harga_jual_manual === null) {
+                continue;
+            }
+            if ($baru !== null && $r->harga_jual_manual !== null && (float) $r->harga_jual_manual === $baru) {
+                continue;
+            }
+            $r->harga_jual_manual = $baru;
+            $r->save();
+            $baru === null ? $dikosongkan++ : $diisi++;
+        }
+
+        return back()->with('success', "Harga manual disimpan: {$diisi} produk diisi, {$dikosongkan} dikembalikan ke rumus.");
+    }
+
+    /** Halaman edit satu produk dari Penyesuaian Jual: data produk hanya dibaca, yang bisa diubah hanya Role (dropdown). */
+    public function editJual(int $id, int $baris)
+    {
+        $batch = PenyesuaianHargaBatch::findOrFail($id);
+        $r = PenyesuaianHarga::where('batch_id', $id)->findOrFail($baris);
+        $p = $this->produkPerBaris(collect([$r]))[$r->id]['produk'] ?? null;
+        if (! $p) {
+            return redirect()->route('penyesuaian-harga-jual.show', $id)->with('error', 'Produk untuk baris ini belum ketemu di Master Product.');
+        }
+
+        $opsiRole = Product::rekap()->whereNotNull('role')->where('role', '!=', '')->distinct()->orderBy('role')->pluck('role')
+            ->merge(['jual', 'tidak_dijual', 'stock'])->unique()->values();
+
+        return view('master::penyesuaian_harga.edit_jual', ['batch' => $batch, 'baris' => $r, 'p' => $p, 'opsiRole' => $opsiRole]);
+    }
+
+    /** Isi/ubah Role produk dari halaman Penyesuaian Jual (tanpa menunggu ACC). Tampil di Rekap. */
+    public function simpanRole(Request $request, int $id, int $baris)
+    {
+        $request->validate(['role' => ['nullable', 'string', 'max:100']]);
+
+        $r = PenyesuaianHarga::where('batch_id', $id)->findOrFail($baris);
+        $p = $this->produkPerBaris(collect([$r]))[$r->id]['produk'] ?? null;
+        if (! $p) {
+            return back()->with('error', 'Produk untuk baris ini belum ketemu di Master Product.');
+        }
+
+        $role = str_replace(' ', '_', strtolower(trim((string) $request->input('role'))));
+        $p = Product::findOrFail($p->id);
+        $p->role = $role === '' ? null : $role;
+        $p->save();
+
+        return redirect()->route('penyesuaian-harga-jual.show', $id)->with('success', 'Role ' . $p->label . ' disimpan' . ($role === '' ? ' (dikosongkan).' : ': ' . ucfirst(str_replace('_', ' ', $role)) . '.'));
+    }
+
     public function setujuiJual(Request $request, int $id)
     {
         $request->validate([
             'catatan' => ['nullable', 'string', 'max:500'],
-            'ids'     => ['required', 'array', 'min:1'],
-            'ids.*'   => ['integer'],
+            'keputusan'   => ['required', 'array', 'min:1'],
+            'keputusan.*' => ['in:acc,tolak'],
+            'role'    => ['nullable', 'array'],
+            'role.*'  => ['nullable', 'string', 'max:100'],
             'tanggal_acc' => ['required', 'date', 'before_or_equal:today'],
             'bukti_acc'   => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'], // TODO: nanti diwajibkan (dokumen bertanda tangan)
-        ], self::PESAN_ACC + ['ids.required' => 'Centang minimal satu produk yang harganya mau diubah.', 'ids.min' => 'Centang minimal satu produk yang harganya mau diubah.']);
+        ], self::PESAN_ACC + self::PESAN_KEPUTUSAN);
 
-        $dipilih = array_map('intval', $request->input('ids'));
+        if (! $this->kolomTolakAda()) {
+            return back()->with('error', self::PESAN_KOLOM);
+        }
+        $keputusan = $this->bacaKeputusan($request);
+        $peranBaris = (array) $request->input('role', []);
 
         try {
             $jumlah = 0;
             $dilewati = 0;
-            $sudah = 0;
-            $tidakDipilih = 0;
+            $ditolak = 0;
 
-            DB::transaction(function () use ($request, $id, $dipilih, &$jumlah, &$dilewati, &$sudah, &$tidakDipilih) {
+            DB::transaction(function () use ($request, $id, $keputusan, $peranBaris, &$jumlah, &$dilewati, &$ditolak) {
                 $batch = PenyesuaianHargaBatch::lockForUpdate()->findOrFail($id);
 
-                if (! $batch->isMenungguJual()) {
-                    throw new \RuntimeException('Import ini belum di-ACC Beli atau sudah diproses.');
+                if (! $batch->isBelumFinal()) {
+                    throw new \RuntimeException('Import ini sudah final (dipublikasikan atau ditolak).');
                 }
                 if (! self::BOLEH_SETUJUI_SENDIRI && $batch->created_by === Auth::id()) {
                     throw new \RuntimeException('Import tidak boleh di-ACC oleh orang yang meng-importnya.');
                 }
 
-                $rows = $batch->rows()->get();
+                // ACC Jual berdiri sendiri: hanya Harga Jual yang berubah, Harga Beli tidak disentuh
+                $rows = $this->barisPerluJual($batch);
+                if ($rows->isEmpty()) {
+                    throw new \RuntimeException('Tidak ada produk yang perlu diputuskan.');
+                }
+                $this->pastikanLengkap($rows, $keputusan);
                 $peta = $this->produkPerBaris($rows);
+                $semua = $batch->rows()->get();
+                $petaSemua = $this->produkPerBaris($semua);
+                $dilewati = $semua->filter(fn ($r) => empty($petaSemua[$r->id]['produk']))->count();
 
                 foreach ($rows as $r) {
-                    $p = $peta[$r->id]['produk'] ?? null;
+                    $p = Product::lockForUpdate()->find($peta[$r->id]['produk']->id);
                     if (! $p) {
-                        $dilewati++;
                         continue;
                     }
-                    $p = Product::lockForUpdate()->find($p->id);
-                    if (! $p) {
-                        $dilewati++;
-                        continue;
-                    }
-
-                    // Harga Beli sudah sama dengan 2026: tidak diubah, hanya diberi keterangan di Master Product
-                    if ($this->sudahMengikuti2026($r, $p)) {
-                        $r->update(['product_id' => $p->id]);
-                        $p->forceFill(['harga_diubah_pada' => now(), 'harga_batch_id' => $batch->id])->save();
-                        $sudah++;
+                    if ($keputusan[$r->id] === 'tolak') {
+                        $r->ditolak_jual_pada = now();
+                        $r->save();
+                        $ditolak++;
                         continue;
                     }
 
-                    // Bulk: hanya baris yang sudah di-ACC Beli dan dicentang yang diubah
-                    if (! $r->disetujui_beli_pada || ! in_array($r->id, $dipilih, true)) {
-                        $tidakDipilih++;
-                        continue;
-                    }
+                    // Harga manual (per satuan) dipakai bila diisi; selain itu rumus. Harga paket = satuan x isi.
+                    $jualBaru = $r->harga_jual_manual !== null
+                        ? round((float) $r->harga_jual_manual * max(1, (int) $p->isi))
+                        : Product::hitungHargaJual(
+                            (float) $r->harga_2026,
+                            $p->jenis,
+                            (int) $p->isi,
+                            $this->kelompokBarang($r, $p) === PenyesuaianHargaData::GRUP_MODUL,
+                            $batch->pengaliModul(),
+                            $batch->pengaliLain(),
+                            $batch->pembulatan(),
+                            $batch->hargaTambahan()
+                        );
 
-                    $jualBaru = Product::hitungHargaJual(
-                        (float) $r->harga_2026,
-                        $p->jenis,
-                        (int) $p->isi,
-                        $r->grup === PenyesuaianHargaData::GRUP_MODUL,
-                        $batch->pengaliModul(),
-                        $batch->pengaliLain(),
-                        $batch->pembulatan(),
-                        $batch->hargaTambahan()
-                    );
-
-                    // Harga beli biasanya sudah masuk saat ACC Beli; baris lama (di-ACC Beli sebelum aturan ini) diterapkan di sini
-                    $beliBaru = ! $r->beliDiterapkan();
-                    if ($beliBaru) {
-                        $r->harga_beli_sebelum = $p->harga_beli;
-                    }
                     $r->harga_jual_sebelum = $p->harga_jual;
                     $r->harga_jual_baru    = $jualBaru;
                     $r->product_id         = $p->id;
                     $r->diterapkan_pada    = now();
                     $r->save();
 
-                    if ($beliBaru) {
-                        $p->harga_beli = $r->harga_2026;
-                    }
                     $p->harga_jual = $jualBaru;
-                    $p->forceFill(['harga_diubah_pada' => now(), 'harga_batch_id' => $batch->id])->save();
+                    // Role diisi di sini (bukan di Item); kosong = Role lama tetap
+                    $roleBaru = trim((string) ($peranBaris[$r->id] ?? ''));
+                    if ($roleBaru !== '') {
+                        $p->role = $roleBaru;
+                    }
+                    $p->forceFill(['harga_diubah_pada' => now(), 'harga_batch_id' => $batch->id]);
+                    if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'belum_acc')) {
+                        $p->forceFill(['belum_acc' => false]);   // sudah di-ACC Jual: produk baru resmi masuk Master Produk (Rekap)
+                    }
+                    $p->save();
                     $jumlah++;
                 }
 
-                if ($jumlah === 0) {
-                    throw new \RuntimeException('Tidak ada produk terpilih yang bisa diubah (belum cocok dengan Master Product atau harganya sudah mengikuti 2026).');
+                if ($jumlah === 0 && $ditolak === 0) {
+                    throw new \RuntimeException('Tidak ada produk yang bisa diputuskan (belum cocok dengan Master Product).');
                 }
 
-                $batch->update([
-                    // simpan pengali yang dipakai supaya angka "harga asli" di halaman Jual tetap bisa dilihat
-                    'pengali_modul'  => $batch->pengaliModul(),
-                    'pengali_lain'   => $batch->pengaliLain(),
-                    'status'         => PenyesuaianHargaBatch::DIPUBLIKASI,
-                    'reviewed_by'    => Auth::id(),
-                    'reviewed_at'    => now(),
-                    'published_at'   => now(),
-                    'tanggal_acc_jual' => $request->input('tanggal_acc'),
-                    'catatan_review' => $request->input('catatan'),
-                ]);
+                $status = $this->hitungStatus($batch);
+                $ubah = [
+                    'status'      => $status,
+                    'reviewed_by' => Auth::id(),
+                    'reviewed_at' => now(),
+                ];
+                if ($jumlah > 0) {
+                    $ubah += [
+                        // simpan pengali yang dipakai supaya angka "harga asli" di halaman Jual tetap bisa dilihat
+                        'pengali_modul'    => $batch->pengaliModul(),
+                        'pengali_lain'     => $batch->pengaliLain(),
+                        'published_at'     => now(),
+                        'tanggal_acc_jual' => $request->input('tanggal_acc'),
+                        'catatan_review'   => $request->input('catatan'),
+                    ];
+                } elseif ($status === PenyesuaianHargaBatch::DITOLAK) {
+                    $ubah['catatan_review'] = $request->filled('catatan') ? $request->input('catatan') : 'Semua produk ditolak di ACC Jual';
+                }
+                $batch->update($ubah);
+
+                if ($jumlah > 0) {
+                    RumusHargaLog::catat($batch->fresh(), 'terapkan', null, $jumlah . ' produk diterapkan');
+                }
             });
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
@@ -780,13 +1668,10 @@ class PenyesuaianHargaController extends Controller
 
         $this->simpanBuktiAcc(PenyesuaianHargaBatch::findOrFail($id), 'jual', $request->file('bukti_acc'));
 
-        $msg = "Disetujui. Harga jual <b>{$jumlah}</b> produk terpilih di Master Product sudah dipublikasikan (harga beli sudah masuk sejak ACC Beli).";
-        if ($sudah) {
-            $msg .= " {$sudah} produk harganya sudah mengikuti 2026 (tidak diubah, diberi keterangan).";
-        }
-        if ($tidakDipilih) {
-            $msg .= " {$tidakDipilih} produk tidak dipilih sehingga harganya tetap.";
-        }
+        $msg = "Keputusan Jual disimpan: <b>{$jumlah}</b> produk di-ACC, <b>{$ditolak}</b> ditolak.";
+        $msg .= $jumlah > 0
+            ? ' Harga jual yang di-ACC sudah dipublikasikan ke Master Product. Harga beli tidak ikut berubah.'
+            : ' Harga jual tidak berubah.';
         if ($dilewati) {
             $msg .= " {$dilewati} item dilewati karena produknya belum ketemu.";
         }
@@ -853,6 +1738,10 @@ class PenyesuaianHargaController extends Controller
 
         if ($batch->rows()->whereNotNull('harga_beli_sebelum')->whereNotNull('disetujui_beli_pada')->exists()) {
             return back()->with('error', 'Harga beli import ini sudah masuk ke Master Product lewat ACC Beli, jadi tidak bisa dihapus.');
+        }
+
+        if ($batch->rows()->whereNotNull('diterapkan_pada')->exists()) {
+            return back()->with('error', 'Harga jual import ini sudah masuk ke Master Product lewat ACC Jual, jadi tidak bisa dihapus.');
         }
 
         DB::transaction(function () use ($batch) {
@@ -944,11 +1833,162 @@ class PenyesuaianHargaController extends Controller
         return redirect()->route('penyesuaian-harga.show', $batch->id)->with('success', $jumlah . ' lampiran ditambahkan.');
     }
 
+    /** Tambah data perubahan harga (Modul / Raport / Seragam, dll) ke import yang sudah ada, selama belum di-ACC Beli. */
+    public function tambahData(Request $request, int $id, PenyesuaianHargaPdfParser $parser)
+    {
+        $batch = PenyesuaianHargaBatch::findOrFail($id);
+        if (! $batch->isMenunggu()) {
+            return back()->with('error', 'Data hanya bisa ditambah selama import belum di-ACC Beli.');
+        }
+
+        $request->validate([
+            'data'   => ['required', 'array', 'min:1', 'max:10'],
+            'data.*' => ['file', 'mimes:pdf,xls,xlsx,csv,txt', 'max:10240'],
+        ], [
+            'data.required'  => 'Pilih file data perubahan harga (PDF / Excel / CSV).',
+            'data.*.mimes'   => 'Data perubahan harus berformat Excel (xls/xlsx), CSV, atau PDF.',
+            'data.*.max'     => 'Setiap file maksimal 10 MB.',
+        ]);
+
+        $sudahAda = $batch->rows()->get();
+        $kunci = fn ($grup, $nama) => $grup . '|' . $this->normal((string) $nama);
+        $punya = [];
+        $maxNo = [];
+        foreach ($sudahAda as $r) {
+            $punya[$kunci($r->grup, $r->nama)] = true;
+            $maxNo[$r->grup] = max($maxNo[$r->grup] ?? 0, (int) $r->no);
+        }
+
+        $baru = [];
+        $perbarui = [];
+        $dilewati = 0;
+        $peringatan = [];
+        $berkas = [];
+        try {
+            foreach ((array) $request->file('data') as $file) {
+                if (! $file) {
+                    continue;
+                }
+                $ext = strtolower($file->getClientOriginalExtension());
+                $hasil = in_array($ext, ['xls', 'xlsx', 'csv', 'txt'], true)
+                    ? $parser->bacaExcel($file->getRealPath(), $ext)
+                    : $parser->bacaFile($file->getRealPath());
+
+                if (count($hasil['rows']) === 0) {
+                    return back()->with('error', 'Tidak ada baris harga yang terbaca dari file "' . $file->getClientOriginalName() . '". Pastikan ada kolom nama produk, Harga 2024 dan Harga 2026.');
+                }
+
+                foreach ($hasil['rows'] as $r) {
+                    $g = $this->grupDariTeks($r['bagian'] ?? '') ?? $this->grupDariTeks($r['sheet'] ?? '')
+                        ?? $this->grupDariTeks($r['nama']) ?? PenyesuaianHargaData::GRUP_MODUL;
+                    $k = $kunci($g, $r['nama']);
+                    if (isset($punya[$k])) {
+                        // Item sudah ada: perbarui harga bila beda (mis. desimal sebelumnya terpotong), kecuali Harga 2026 sudah dihitung dengan persen
+                        $ada = $sudahAda->first(fn ($x) => $kunci($x->grup, $x->nama) === $k);
+                        if ($ada && $ada->harga_2026_asli === null && $ada->diterapkan_pada === null
+                            && (abs((float) $ada->harga_2024 - (float) $r['harga_2024']) > 0.001
+                                || abs((float) $ada->harga_2026 - (float) $r['harga_2026']) > 0.001)) {
+                            $perbarui[$ada->id] = ['harga_2024' => $r['harga_2024'], 'harga_2026' => $r['harga_2026']];
+                        } else {
+                            $dilewati++;
+                        }
+                        continue;
+                    }
+                    $punya[$k] = true;
+                    $maxNo[$g] = ($maxNo[$g] ?? 0) + 1;
+                    $baru[] = [
+                        'grup' => $g, 'no' => $maxNo[$g], 'nama' => $r['nama'],
+                        'harga_2024' => $r['harga_2024'], 'harga_2026' => $r['harga_2026'],
+                    ];
+                }
+                foreach ($hasil['peringatan'] as $w) {
+                    $peringatan[] = $w;
+                }
+                $berkas[] = $file;
+            }
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        DB::transaction(function () use ($batch, $baru, $berkas, $perbarui) {
+            foreach ($perbarui as $rid => $h) {
+                $batch->rows()->whereKey($rid)->update($h);
+            }
+            foreach ($berkas as $f) {
+                $batch->files()->create([
+                    'jenis'  => 'data',
+                    'path'   => $f->store('penyesuaian-harga', 'local'),
+                    'nama'   => $f->getClientOriginalName(),
+                    'ukuran' => $f->getSize(),
+                ]);
+            }
+            $dibuat = collect();
+            foreach ($baru as $r) {
+                $dibuat->push($batch->rows()->create($r));
+            }
+            foreach ($this->produkPerBaris($dibuat) as $rowId => $info) {
+                if ($info['produk']) {
+                    PenyesuaianHarga::whereKey($rowId)->update(['product_id' => $info['produk']->id]);
+                }
+            }
+        });
+
+        $pesan = 'Data ditambahkan: <b>' . count($baru) . '</b> item baru'
+            . ($perbarui ? ', <b>' . count($perbarui) . '</b> item diperbarui harganya' : '')
+            . ($dilewati ? " ({$dilewati} item sama, dilewati)" : '') . '.';
+        if ($peringatan) {
+            $pesan .= '<br>Perhatian: ' . e(implode(' ', array_slice($peringatan, 0, 5)));
+        }
+
+        return redirect()->route('penyesuaian-harga.show', $batch->id)->with('success', $pesan);
+    }
+
+    /** Hapus baris item yang salah terbaca: semua yang produknya belum ketemu, atau berdasarkan rentang nomor. Hanya sebelum ACC Beli. */
+    public function hapusBaris(Request $request, int $id)
+    {
+        $batch = PenyesuaianHargaBatch::findOrFail($id);
+        if (! $batch->isMenunggu()) {
+            return back()->with('error', 'Baris hanya bisa dihapus selama import belum di-ACC Beli.');
+        }
+
+        $request->validate([
+            'mode'   => ['required', 'in:belum_ketemu,rentang'],
+            'dari'   => ['nullable', 'integer', 'min:1'],
+            'sampai' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $rows = $batch->rows()->whereNull('diterapkan_pada')->whereNull('disetujui_beli_pada')->get();
+
+        if ($request->input('mode') === 'rentang') {
+            $dari = (int) $request->input('dari');
+            $sampai = (int) $request->input('sampai');
+            if ($dari < 1 || $sampai < $dari) {
+                return back()->with('error', 'Isi rentang nomor dengan benar (dari ... sampai ...).');
+            }
+            $hapus = $rows->filter(fn ($r) => (int) $r->no >= $dari && (int) $r->no <= $sampai);
+        } else {
+            $peta = $this->produkPerBaris($rows);
+            $hapus = $rows->filter(fn ($r) => empty($peta[$r->id]['produk']));
+        }
+
+        if ($hapus->isEmpty()) {
+            return back()->with('error', 'Tidak ada baris yang cocok untuk dihapus.');
+        }
+
+        DB::transaction(function () use ($hapus) {
+            foreach ($hapus as $r) {
+                $r->delete();
+            }
+        });
+
+        return back()->with('success', 'Dihapus: <b>' . $hapus->count() . '</b> baris dari daftar item.');
+    }
+
     /** Hapus satu lampiran (hanya jenis lampiran dan hanya selama menunggu ACC). */
     public function hapusLampiran(int $id, int $fileId)
     {
         $batch = PenyesuaianHargaBatch::findOrFail($id);
-        $f     = PenyesuaianHargaFile::where('batch_id', $id)->where('jenis', 'lampiran')->findOrFail($fileId);
+        $f     = PenyesuaianHargaFile::where('batch_id', $id)->whereIn('jenis', ['lampiran', 'data'])->findOrFail($fileId);
 
         if (! $batch->isBelumFinal()) {
             return back()->with('error', 'Lampiran tidak bisa dihapus karena import ini sudah diproses.');
@@ -957,7 +1997,7 @@ class PenyesuaianHargaController extends Controller
         Storage::disk('local')->delete($f->path);
         $f->delete();
 
-        return back()->with('success', 'Lampiran dihapus.');
+        return back()->with('success', 'Berkas dihapus.');
     }
 
     /** Lihat berkas asli (surat / PDF data), file privat. */
@@ -970,6 +2010,22 @@ class PenyesuaianHargaController extends Controller
     }
 
     // ------------------------------------------------------------------
+
+    /** Kelompok yang benar untuk satu baris: barang seragam/tas yang tersimpan sebagai "Modul & Raport" dipindahkan. */
+    private function kelompokBarang(PenyesuaianHarga $r, ?Product $p): string
+    {
+        if ($r->grup !== PenyesuaianHargaData::GRUP_MODUL) {
+            return (string) $r->grup;
+        }
+
+        $nama = (string) $r->nama;
+        // "koas" = salah ketik "kaos" yang ada di dokumen
+        $namaSeragam = preg_match('/\b(kaos|koas|jersey|seragam|rompi|jaket|topi|tas|kpk)\b|bag\b/i', $nama);
+        $jenis = trim((string) ($p->jenis ?? ''));
+        $bukanModul = $jenis !== '' && ! Product::adalahModul($jenis) && stripos($nama, 'raport') === false;
+
+        return $namaSeragam || $bukanModul ? PenyesuaianHargaData::GRUP_SERAGAM : PenyesuaianHargaData::GRUP_MODUL;
+    }
 
     /** Tebak kelompok dari teks judul bagian / nama sheet; null bila tidak jelas. */
     private function grupDariTeks(string $teks): ?string
@@ -1002,17 +2058,15 @@ class PenyesuaianHargaController extends Controller
         // Belum ada import = tabel kosong (tidak ada data bawaan)
         $batch ? $q->where('batch_id', $batch->id) : $q->whereRaw('1 = 0');
 
-        if ($request->filled('grup')) {
-            $q->where('grup', $request->get('grup'));
-        }
         if ($request->filled('cari')) {
             $q->where('nama', 'like', '%' . $request->get('cari') . '%');
         }
 
         $rows = $q->get();
 
-        $peta   = $this->produkPerBaris($rows);
+        $peta   = $this->produkPerBaris($rows, true);
         $produk = [];
+        $saran  = [];
         $otomatis = [];
         $ganda  = [];
         foreach ($peta as $id => $info) {
@@ -1022,10 +2076,22 @@ class PenyesuaianHargaController extends Controller
             if ($info['otomatis']) {
                 $otomatis[$id] = true;
             }
+            if (! empty($info['saran'])) {
+                $saran[$id] = $info['saran'];
+            }
             if ($info['ganda']) {
                 $ganda[$id] = $info['ganda'];
             }
         }
+
+        // Betulkan kelompok yang salah saat import (mis. Kaos/Jersey tersimpan sebagai Modul). Hanya untuk tampilan & PDF.
+        foreach ($rows as $r) {
+            $r->grup = $this->kelompokBarang($r, $produk[$r->id] ?? null);
+        }
+        if ($request->filled('grup')) {
+            $rows = $rows->filter(fn ($r) => $r->grup === $request->get('grup'));
+        }
+        $rows = $rows->sortBy([['grup', 'asc'], ['no', 'asc']])->values();
 
         $status = [];
         $jual   = [];
@@ -1111,7 +2177,9 @@ class PenyesuaianHargaController extends Controller
 
         $grupList = [PenyesuaianHargaData::GRUP_MODUL, PenyesuaianHargaData::GRUP_SERAGAM];
 
-        return compact('rows', 'produk', 'otomatis', 'ganda', 'status', 'jual', 'sudah26', 'ringkas', 'ringkasSelisih', 'grupList');
+        $ketHarga = $this->ketHarga($rows, $produk, $sudah26, $batch);
+
+        return compact('rows', 'produk', 'saran', 'otomatis', 'ganda', 'status', 'jual', 'sudah26', 'ringkas', 'ringkasSelisih', 'grupList', 'ketHarga');
     }
 
     /**
@@ -1121,7 +2189,7 @@ class PenyesuaianHargaController extends Controller
     private function infoHargaJual(PenyesuaianHarga $r, ?Product $p, ?PenyesuaianHargaBatch $batch = null): array
     {
         if (! $p) {
-            return ['sekarang' => null, 'baru' => null, 'pengali' => null, 'isi' => 1, 'beli_lama' => null, 'lama_satuan' => null, 'baru_satuan' => null, 'asli_satuan' => null];
+            return ['sekarang' => null, 'baru' => null, 'pengali' => null, 'isi' => 1, 'beli_lama' => null, 'lama_satuan' => null, 'baru_satuan' => null, 'asli_satuan' => null, 'rumus_satuan' => null];
         }
 
         $isi = max(1, (int) $p->isi);
@@ -1138,7 +2206,12 @@ class PenyesuaianHargaController extends Controller
         return [
             'beli_lama'   => $beliLama !== null ? (float) $beliLama : null,
             'lama_satuan' => $jualLamaPaket !== null ? round((float) $jualLamaPaket / $isi) : null,
-            'baru_satuan' => Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, 1, $modul, $pm, $pl, $pb, $ht),
+            // harga manual (per satuan) menggantikan rumus bila diisi
+            'manual'      => $r->harga_jual_manual !== null,
+            'rumus_satuan' => Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, 1, $modul, $pm, $pl, $pb, $ht),
+            'baru_satuan' => $r->harga_jual_manual !== null
+                ? (float) $r->harga_jual_manual
+                : Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, 1, $modul, $pm, $pl, $pb, $ht),
             'asli_satuan' => Product::hargaJualAsli((float) $r->harga_2026, $p->jenis, $modul, $pm, $pl),
             // harga jual lama: sebelum diubah oleh publikasi (kalau sudah dipublikasi) atau yang berlaku sekarang
             'sekarang' => ($r->diterapkan_pada ? $r->harga_jual_sebelum : $p->harga_jual) !== null
@@ -1146,7 +2219,9 @@ class PenyesuaianHargaController extends Controller
                 : null,
             'baru'     => $r->diterapkan_pada && $r->harga_jual_baru !== null
                 ? (float) $r->harga_jual_baru
-                : Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, $isi, $modul, $pm, $pl, $pb, $ht),
+                : ($r->harga_jual_manual !== null
+                    ? round((float) $r->harga_jual_manual * $isi)
+                    : Product::hitungHargaJual((float) $r->harga_2026, $p->jenis, $isi, $modul, $pm, $pl, $pb, $ht)),
             'pengali'  => Product::pengaliJual($p->jenis, $modul, $pm, $pl),
             'modul'    => Product::adalahModul($p->jenis, $modul),
             'isi'      => $isi,
@@ -1157,13 +2232,13 @@ class PenyesuaianHargaController extends Controller
      * Produk efektif per baris: pemetaan tersimpan, kalau belum ada pakai pencocokan nama otomatis.
      * @return array<int, array{produk: ?Product, otomatis: bool, ganda: int}>
      */
-    private function produkPerBaris($rows): array
+    private function produkPerBaris($rows, bool $denganSaran = false): array
     {
         $kandidat = $this->kandidatProduk();
         $hasil = [];
 
         foreach ($rows as $r) {
-            $info = ['produk' => null, 'otomatis' => false, 'ganda' => 0];
+            $info = ['produk' => null, 'otomatis' => false, 'ganda' => 0, 'saran' => []];
 
             if ($r->product_id && ($p = $r->product ?? Product::find($r->product_id))) {
                 $info['produk'] = $p;
@@ -1184,6 +2259,11 @@ class PenyesuaianHargaController extends Controller
                 }
             }
 
+            // Belum ketemu: tawarkan produk yang namanya mirip (hanya saran, tidak pernah dipakai otomatis)
+            if ($denganSaran && ! $info['produk'] && ! $info['ganda']) {
+                $info['saran'] = $this->saranProduk((string) $r->nama, $kandidat);
+            }
+
             $hasil[$r->id] = $info;
         }
 
@@ -1194,8 +2274,7 @@ class PenyesuaianHargaController extends Controller
     private function sudahMengikuti2026(PenyesuaianHarga $r, ?Product $p): bool
     {
         return $p
-            && ! $r->diterapkan_pada
-            && ! $r->beliDiterapkan()
+            && ! $r->beliSudahMasuk()
             && $p->harga_beli !== null
             && round((float) $p->harga_beli) === round((float) $r->harga_2026);
     }
@@ -1285,9 +2364,49 @@ class PenyesuaianHargaController extends Controller
         return collect();
     }
 
+    /**
+     * Produk yang namanya mirip (salah ketik / singkatan beda) untuk baris yang belum ketemu.
+     * Skor = kemiripan nama setelah dinormalkan; angka/kode yang beda (mis. A5 vs A7, K-4A vs K-4B) mengurangi skor.
+     * @return array<int, array{id:int,name:string,label:?string,skor:int}>
+     */
+    private function saranProduk(string $namaPdf, $kandidat, int $maks = 3): array
+    {
+        $a = $this->normal($namaPdf);
+        if (strlen($a) < 4) {
+            return [];
+        }
+        $a = substr($a, 0, 200);
+        $angkaA = preg_replace('/[^0-9]+/', '', $a);
+        $hasil = [];
+
+        foreach ($kandidat as $p) {
+            $b = substr((string) $p->norm, 0, 200);
+            if ($b === '') {
+                continue;
+            }
+            $maxLen = max(strlen($a), strlen($b));
+            if (abs(strlen($a) - strlen($b)) > $maxLen * 0.35) {
+                continue;
+            }
+            $skor = 1 - levenshtein($a, $b) / $maxLen;
+            if ($angkaA !== preg_replace('/[^0-9]+/', '', $b)) {
+                $skor -= 0.15;
+            }
+            if ($skor >= 0.7) {
+                $hasil[] = ['id' => (int) $p->id, 'name' => (string) $p->name, 'label' => $p->label, 'skor' => (int) round($skor * 100)];
+            }
+        }
+
+        usort($hasil, fn ($x, $y) => $y['skor'] <=> $x['skor']);
+
+        return array_slice($hasil, 0, $maks);
+    }
+
     private function normal(?string $s): string
     {
         $s = strtolower((string) $s);
+        // singkatan/bentuk jamak yang sering beda antara dokumen supplier dan Master: "Lvl" = "Level", "Cards" = "Card"
+        $s = preg_replace(['/\blvl\b/', '/\bcards\b/'], ['level', 'card'], $s);
         $s = preg_replace('/\b(bimba|aiueo|seragam)\b/', ' ', $s);
 
         return preg_replace('/[^a-z0-9]+/', '', $s);

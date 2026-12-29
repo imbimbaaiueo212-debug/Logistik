@@ -17,7 +17,7 @@ class PenerimaanBarangController extends Controller
 {
     private function izin(): void
     {
-        abort_unless(Auth::check() && Auth::user()->hasModule('suplier'), 403);
+        abort_unless(Auth::check() && (Auth::user()->hasModule('suplier') || Auth::user()->hasModule('pembelian')), 403);
     }
 
     private function daftarTahun(): array

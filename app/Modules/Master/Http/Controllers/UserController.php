@@ -116,6 +116,7 @@ public function index()
     } else {
         $user->modules()->sync($modules);
     }
+    $this->simpanBatasMenu($user, $request);
 
     return redirect()->route('users.index')
         ->with('success', 'User berhasil diupdate');
@@ -135,12 +136,17 @@ public function index()
     // ======================
     public function resetForm($id)
     {
+        // non-admin hanya boleh mengganti password miliknya sendiri
+        abort_unless(Auth::user()->isAdmin() || (int) $id === (int) Auth::id(), 403);
+
         $user = User::findOrFail($id);
         return view('master::users.reset-password', compact('user'));
     }
 
     public function resetPassword(Request $request, $id)
     {
+        abort_unless(Auth::user()->isAdmin() || (int) $id === (int) Auth::id(), 403);
+
         $request->validate([
             'password' => 'required|min:6|confirmed'
         ]);
@@ -150,7 +156,8 @@ public function index()
         $user->password = Hash::make($request->password);
         $user->save();
 
-        return redirect()->route('users.index')
+        // Non-admin hanya bisa ganti password sendiri, dan tidak boleh membuka daftar user
+        return redirect()->route(Auth::user()->isAdmin() ? 'users.index' : 'home')
             ->with('success', 'Password berhasil direset');
     }
 
@@ -187,7 +194,43 @@ public function updateAccess(Request $request, $id)
     ]);
 
     $user->modules()->sync($request->role === 'admin' ? [] : $modules);
+    $this->simpanBatasMenu($user, $request);
 
     return redirect()->route('users.index')->with('success', 'Hak akses user berhasil diperbarui');
+}
+
+/**
+ * Simpan pilihan submenu per modul. Modul yang dipilih "penuh" (semua submenu dicentang) atau tidak mengirim
+ * pilihan = tanpa batas (semua submenu). Hanya modul yang masih dimiliki user yang disimpan.
+ */
+private function simpanBatasMenu(User $user, Request $request): void
+{
+    try {
+        \Illuminate\Support\Facades\DB::table('user_menu_akses')->where('user_id', $user->id)->delete();
+        if (in_array($user->role, ['admin', 'gudang'], true)) {
+            return;
+        }
+        $punya = $user->modules()->pluck('modules.key')->all();
+        $penuh = (array) $request->input('menu_penuh', []);
+        $menu = (array) $request->input('menu', []);
+        $baris = [];
+        foreach ($punya as $key) {
+            if (! empty($penuh[$key])) {
+                continue;
+            }
+            foreach (array_unique((array) ($menu[$key] ?? [])) as $path) {
+                $path = (string) $path;
+                if ($path !== '' && $path[0] === '/' && strlen($path) <= 255) {
+                    $baris[] = ['user_id' => $user->id, 'modul_key' => $key, 'menu_path' => $path, 'created_at' => now(), 'updated_at' => now()];
+                }
+            }
+        }
+        if ($baris) {
+            \Illuminate\Support\Facades\DB::table('user_menu_akses')->insert($baris);
+        }
+    } catch (\Throwable $e) {
+        // tabel belum dibuat: pilihan submenu diabaikan, akses modul tetap tersimpan
+        \Illuminate\Support\Facades\Log::warning('Simpan pilihan submenu gagal: ' . $e->getMessage());
+    }
 }
 }

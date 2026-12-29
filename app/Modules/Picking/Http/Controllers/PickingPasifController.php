@@ -32,6 +32,12 @@ public function jakartaPasif(Request $request)
         $jenis = 'JKTP';
     }
 
+    // DLC / EBT / INV / BSS punya tabel Rekap Aktual sendiri: Persiapannya dibaca dari RA-nya
+    // (PickingLogistikController). ?lama=1 menampilkan picking lama yang dulu tersimpan di picking_pasif.
+    if ($jenis !== 'JKTP' && ! $request->boolean('lama')) {
+        return app(PickingLogistikController::class)->rumah($request, $jenis);
+    }
+
     // Picking tampil begitu order masuk Rekap Aktual Pasif. Selama RA-nya belum di-print,
     // barisnya terkunci (ra_terkunci) dan baru bisa diproses setelah print.
     $query->whereHas('realisasiPasif', function ($r) use ($jenis) {

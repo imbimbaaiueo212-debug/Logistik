@@ -15,6 +15,57 @@ use Carbon\Carbon;
 
 class RealisasiPasifController extends Controller
 {
+    /** Rumah yang diminta lewat ?jenis= (JKTP/DLC/EBT/INV/BSS). Tanpa jenis = JKTP; jenis asing = ditolak (404). */
+    private function jenisDiminta(Request $request): string
+    {
+        $jenis = strtoupper(trim((string) $request->get('jenis', 'JKTP')));
+        if ($jenis === '') {
+            $jenis = 'JKTP';
+        }
+        abort_unless(in_array($jenis, ['JKTP', 'DLC', 'EBT', 'INV', 'BSS'], true), 404, 'Rumah tidak dikenal.');
+
+        return $jenis;
+    }
+
+    /**
+     * Query Rekap Aktual KHUSUS rumah yang diminta: tabel rumah itu DAN kolom jenis baris harus sama,
+     * jadi id dari rumah lain (atau baris bertabrakan id) tidak pernah terbaca / tercetak.
+     */
+    private function queryRumah(Request $request)
+    {
+        $jenis = $this->jenisDiminta($request);
+
+        return RumahJakarta::realisasi($jenis)::query()->where(function ($q) use ($jenis) {
+            $q->where('jenis', $jenis);
+            if ($jenis === 'JKTP') {
+                $q->orWhereNull('jenis'); // data lama tanpa jenis dianggap JKTP
+            }
+        });
+    }
+
+    /**
+     * Rumah bertabel sendiri (DLC/EBT/INV/BSS) belum punya picking tersimpan:
+     * daftar produk diambil langsung dari item order, hanya untuk kategori baris Rekap Aktual itu.
+     */
+    private function itemPickingDariOrder($main)
+    {
+        $header = $main->jakartaPasif;
+        if (! $header) {
+            return collect();
+        }
+
+        return $header->items()->with('product')->get()
+            ->filter(fn ($i) => \App\Modules\Order\Support\KategoriOrder::dari($i) === $main->kategori_order)
+            ->unique('sku')
+            ->map(fn ($i) => (object) [
+                'item_name' => $i->product?->name ?? $i->nama_produk ?? $i->label ?? '-',
+                'item_sku'  => $i->sku,
+                'item_qty'  => (int) $i->qty,
+            ])
+            ->sortBy('item_sku')
+            ->values();
+    }
+
 
     public function jakartaPasifPrinted(Request $request)
 {
@@ -147,15 +198,35 @@ private function generateRekapNumberPasif($tanggal, $jenis = null)
    /**
  * Print Picking List Pasif - HTML
  */
-public function printPickingListPasif($id)
+public function printPickingListPasif($id, Request $request)
 {
-    $main = RealisasiPasif::with([
+    $main = $this->queryRumah($request)->with([
         'pickingPasif.items.product',
         'jakartaPasif',
     ])->findOrFail($id);
 
     if (!$main->pickingPasif) {
-        return back()->with('error', 'Picking Pasif belum dibuat.');
+        $items = $this->itemPickingDariOrder($main);
+        if ($items->isEmpty()) {
+            return back()->with('error', 'Picking Pasif belum dibuat.');
+        }
+        if (is_null($main->getRawOriginal('picking_printed_at'))) {
+            $main->forceFill(['picking_printed_at' => now()])->save();
+        }
+        $view = view()->exists('order::order.picking-list-pasif') ? 'order::order.picking-list-pasif' : 'order::order.picking-list';
+
+        return view($view, [
+            'item'              => $main,
+            'picking'           => new \App\Modules\Picking\Models\PickingPasif(),
+            'data'              => $items,
+            'no_pl'             => $main->no_pl,
+            'tgl_order'         => $main->tgl_turun_pl,
+            'billing_last_name' => $main->billing_last_name,
+            'billing_company'   => $main->billing_company,
+            'kategori_order'    => $main->kategori_order,
+            'jakarta_pasif'     => $main->jakartaPasif,
+            'is_pasif'          => true,
+        ]);
     }
 
     // Mark printed
@@ -199,15 +270,38 @@ public function printPickingListPasif($id)
 /**
  * Print Picking List PDF - Pasif
  */
-public function printPickingListPdfPasif($id)
+public function printPickingListPdfPasif($id, Request $request)
 {
-    $main = RealisasiPasif::with([
+    $main = $this->queryRumah($request)->with([
         'pickingPasif.items',
         'jakartaPasif',
     ])->findOrFail($id);
 
     if (!$main->pickingPasif) {
-        abort(404, 'Picking Pasif data not found');
+        $items = $this->itemPickingDariOrder($main);
+        if ($items->isEmpty()) {
+            abort(404, 'Picking Pasif data not found');
+        }
+        if (is_null($main->getRawOriginal('picking_printed_at'))) {
+            $main->forceFill(['picking_printed_at' => now()])->save();
+        }
+        $view = view()->exists('order::order.picking-list-pdf-pasif') ? 'order::order.picking-list-pdf-pasif' : 'order::order.picking-list-pdf';
+        $pdf = Pdf::loadView($view, [
+            'item'              => $main,
+            'picking'           => new \App\Modules\Picking\Models\PickingPasif(),
+            'data'              => $items,
+            'no_pl'             => $main->no_pl,
+            'tgl_order'         => $main->tgl_turun_pl,
+            'billing_last_name' => $main->billing_last_name,
+            'billing_company'   => $main->billing_company,
+            'kategori_order'    => $main->kategori_order,
+            'jakarta_pasif'     => $main->jakartaPasif,
+            'is_pasif'          => true,
+        ]);
+        $pdf->setPaper('A5', 'portrait');
+        $pdf->setOptions(['isHtml5ParserEnabled' => true, 'isPhpEnabled' => true]);
+
+        return $pdf->stream('Picking_List_Pasif_' . ($main->no_pl ?? 'unknown') . '_' . ($main->kategori_order ?? '') . '_' . now()->format('Ymd_His') . '.pdf');
     }
 
     if (is_null($main->picking_printed_at)) {
@@ -270,9 +364,9 @@ public function printPickingListPdfPasif($id)
 /**
  * Mark Picking Printed - Pasif (AJAX)
  */
-public function markPickingPrintedPasif($id)
+public function markPickingPrintedPasif($id, Request $request)
 {
-    $item = RealisasiPasif::with('pickingPasif')->findOrFail($id);
+    $item = $this->queryRumah($request)->with('pickingPasif')->findOrFail($id);
 
     $item->update([
         'picking_printed_at' => now(),
@@ -302,7 +396,7 @@ public function printRealisasiPasifPdf(Request $request)
         return back()->with('error', 'Tidak ada data yang dipilih.');
     }
 
-    $data = RealisasiPasif::whereIn('id', $ids)
+    $data = $this->queryRumah($request)->whereIn('id', $ids)
         ->with(['jakartaPasif', 'pickingPasif'])
         ->get();
 
@@ -318,7 +412,7 @@ public function printRealisasiPasifPdf(Request $request)
 
     // Tandai sudah print RA
     if ($request->boolean('mark_printed')) {
-        RealisasiPasif::whereIn('id', $filteredData->pluck('id'))
+        $this->queryRumah($request)->whereIn('id', $filteredData->pluck('id'))
             ->whereNull('printed_at')
             ->update([
                 'printed_at' => now(),
@@ -326,7 +420,7 @@ public function printRealisasiPasifPdf(Request $request)
             ]);
     }
 
-    $filteredData = RealisasiPasif::whereIn('id', $filteredData->pluck('id'))
+    $filteredData = $this->queryRumah($request)->whereIn('id', $filteredData->pluck('id'))
         ->with(['jakartaPasif'])
         ->get();
 
@@ -388,7 +482,7 @@ public function printPemesananPasif(Request $request)
         return back()->with('error', 'Tidak ada data yang dipilih.');
     }
 
-    $data = RealisasiPasif::whereIn('id', $ids)
+    $data = $this->queryRumah($request)->whereIn('id', $ids)
         ->with(['jakartaPasif', 'pickingPasif'])
         ->get();
 
@@ -459,7 +553,7 @@ public function printQCPasif(Request $request)
         return back()->with('error', 'Tidak ada data yang dipilih.');
     }
 
-    $data = RealisasiPasif::whereIn('id', $ids)
+    $data = $this->queryRumah($request)->whereIn('id', $ids)
         ->with(['jakartaPasif', 'pickingPasif'])
         ->get();
 
@@ -525,7 +619,7 @@ public function printPackingPasif(Request $request)
         return back()->with('error', 'Tidak ada data yang dipilih.');
     }
 
-    $data = RealisasiPasif::whereIn('id', $ids)
+    $data = $this->queryRumah($request)->whereIn('id', $ids)
         ->with(['jakartaPasif', 'pickingPasif'])
         ->get();
 
@@ -591,7 +685,7 @@ public function printEkspedisiPasif(Request $request)
         return back()->with('error', 'Tidak ada data yang dipilih.');
     }
 
-    $data = RealisasiPasif::whereIn('id', $ids)
+    $data = $this->queryRumah($request)->whereIn('id', $ids)
         ->with(['jakartaPasif', 'pickingPasif'])
         ->get();
 
@@ -644,5 +738,22 @@ public function printEkspedisiPasif(Request $request)
     ]);
 
     return $pdf->stream('Ekspedisi-Report-Pasif-' . now()->format('d-m-Y_H-i') . '.pdf');
+}
+
+public function printTandaTerima($id, Request $request)
+{
+    $item = $this->queryRumah($request)->findOrFail($id);
+
+    $pdf = Pdf::loadView('order::order.tanda-terima-pdf', [
+        'no_pl'     => $item->no_pl,
+        'nama_unit' => $item->nama_unit,
+    ])
+    ->setPaper('a6', 'portrait')
+    ->setOptions([
+        'defaultFont'          => 'sans-serif',
+        'isHtml5ParserEnabled' => true,
+    ]);
+
+    return $pdf->stream('Tanda-Terima-' . ($item->no_pl ?? $item->id) . '.pdf');
 }
 }

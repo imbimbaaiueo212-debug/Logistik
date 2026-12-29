@@ -17,9 +17,9 @@
     $rp = fn ($v) => $v === null ? '-' : 'Rp ' . number_format((float) $v, 0, ',', '.');
     $pct = fn ($v) => $v === null ? '-' : ($v > 0 ? '+' : '') . number_format($v, 2, ',', '.') . '%';
     $badge = [
-        'sama_beli'   => ['Sama dengan 2024', 'bg-green-100 text-green-800'],
+        'sama_beli'   => ['Sama dengan harga saat ini', 'bg-green-100 text-green-800'],
         'sama_jual'   => ['Sama (Harga Jual)', 'bg-blue-100 text-blue-800'],
-        'beda'        => ['Beda dari 2024', 'bg-red-100 text-red-800'],
+        'beda'        => ['Beda dari harga saat ini', 'bg-red-100 text-red-800'],
         'belum_cocok' => ['Produk belum ketemu', 'bg-gray-100 text-gray-600'],
     ];
     $statusBatch = [

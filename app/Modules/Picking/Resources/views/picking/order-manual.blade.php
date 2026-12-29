@@ -77,7 +77,7 @@
             <h1 class="text-3xl font-bold text-gray-800">Picking - Order Manual</h1>
             <p class="text-gray-600">Daftar Picking yang sudah dibuat dari order Manual</p>
         </div>
-        <div class="flex items-center gap-2 bg-white rounded-3xl p-1 shadow border">
+        <div class="flex flex-wrap items-center gap-2 bg-white rounded-3xl p-1 shadow border max-w-full">
              <a href="{{ route('picking.order-manual') }}"
                 class="px-6 py-3 rounded-3xl font-medium transition-all
                 {{ !request('kategori') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">

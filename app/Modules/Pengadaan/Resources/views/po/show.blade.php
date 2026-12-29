@@ -8,7 +8,7 @@
     $rinci = app(\App\Modules\Pengadaan\Services\PoSelisih::class)->untuk($po);
     $ang = fn ($v) => number_format((float) $v, 0, ',', '.');
     $siap = $rinci['siap'];
-    $bolehKelola = auth()->check() && auth()->user()->hasModule('suplier');
+    $bolehKelola = auth()->check() && (auth()->user()->hasModule('suplier') || auth()->user()->hasModule('pembelian'));
     $siapTerima = \App\Modules\Pengadaan\Services\PoSelisih::siapTerima();
 @endphp
 

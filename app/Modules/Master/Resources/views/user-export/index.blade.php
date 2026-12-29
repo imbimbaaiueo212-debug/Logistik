@@ -61,12 +61,20 @@
             <p class="mt-1 text-sm text-navy-950/55">Data dari tabel user_export_bimba_shop</p>
         </div>
 
+        <div class="flex items-center gap-2">
+        @if(\Illuminate\Support\Facades\Route::has('user-export.create'))
+        <a href="{{ route('user-export.create') }}" class="inline-flex items-center gap-2 bg-navy-700 hover:bg-navy-800 transition-colors text-white text-sm font-semibold px-5 py-2.5 rounded-xl">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+            Tambah User
+        </a>
+        @endif
         <button type="button"
                 onclick="document.getElementById('importForm').classList.toggle('hidden')"
                 class="inline-flex items-center gap-2 bg-rust-500 hover:bg-rust-600 transition-colors text-white text-sm font-semibold px-5 py-2.5 rounded-xl">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
             Import Data Baru
         </button>
+        </div>
     </div>
 
     {{-- ============ PESAN SUKSES / GAGAL ============ --}}
@@ -214,10 +222,12 @@
                             <td>{{ $user->user_registered ? $user->user_registered->format('d/m/Y') : '-' }}</td>
                             <td>{{ $user->last_update ? $user->last_update->format('d/m/Y') : '-' }}</td>
                             <td class="ctr sticky-r">
+                                @if(\Illuminate\Support\Facades\Route::has('user-export.edit'))
                                 <a href="{{ route('user-export.edit', $user->ID) }}" title="Edit" aria-label="Edit user {{ $user->ID }}"
                                    class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-navy-950/40 hover:text-amber-600 hover:bg-amber-50 transition-colors align-middle">
                                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
                                 </a>
+                                @endif
                                 <form action="{{ route('user-export.destroy', $user->ID) }}" method="POST" class="inline"
                                       onsubmit="return confirm('Hapus user {{ $user->ID }}? Data yang dihapus tidak bisa dikembalikan.')">
                                     @csrf

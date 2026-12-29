@@ -273,6 +273,15 @@ class BimbashopImportController extends Controller
             Log::error("Pencocokan Manual gagal: " . $e->getMessage());
         }
 
+        // === PASIF: isi ID Pesanan order Pasif (memo / manual) yang masih kosong ===
+        try {
+            $p = \App\Modules\OrderManual\Services\PasifShopCocok::jalankan();
+            Log::info('Pencocokan order Pasif dengan biMBA Shop: ' . json_encode($p));
+            $info .= " Order Pasif: {$p['cocok']} ID Pesanan terisi, {$p['belum']} masih menunggu Shop.";
+        } catch (\Throwable $e) {
+            Log::error('Pencocokan order Pasif gagal: ' . $e->getMessage());
+        }
+
         return ['infoStatus' => $infoStatus, 'info' => $info];
     }
 

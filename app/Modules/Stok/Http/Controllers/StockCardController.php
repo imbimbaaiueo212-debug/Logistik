@@ -41,8 +41,9 @@ class StockCardController extends Controller
 
     foreach ($movements as $m) {
 
-    if (in_array($m->type, ['IN', 'TRANSFER_IN'])) {
-        $m->qty_masuk = abs($m->qty);
+    // arah mengikuti tanda qty (IN/TRANSFER_IN/RETURN positif, OUT/TRANSFER_OUT negatif, ADJUSTMENT bisa keduanya)
+    if ($m->qty > 0) {
+        $m->qty_masuk = $m->qty;
         $m->qty_keluar = 0;
     } else {
         $m->qty_masuk = 0;

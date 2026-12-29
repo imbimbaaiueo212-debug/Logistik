@@ -2,7 +2,6 @@
 
 namespace App\Modules\Picking\Http\Controllers\Concerns;
 
-use App\Modules\Picking\Models\Picking;
 use App\Modules\Picking\Services\KetersediaanBarangService;
 
 /**
@@ -11,8 +10,12 @@ use App\Modules\Picking\Services\KetersediaanBarangService;
  */
 trait MenungguBarang
 {
-    /** @return array<int,string> kosong = barang sudah ada / bukan Majalah-Kalender */
-    protected function barangBelumDatang(Picking $picking): array
+    /**
+     * Menerima Picking, PickingPasif, ManualPicking, atau baris RA (Logistik / rumah).
+     *
+     * @return array<int,string> kosong = barang sudah ada / bukan Majalah-Kalender
+     */
+    protected function barangBelumDatang($picking): array
     {
         return app(KetersediaanBarangService::class)->belumDatang($picking);
     }

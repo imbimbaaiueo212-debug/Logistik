@@ -12,6 +12,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
 
+    // Semua halaman wajib login (kecuali halaman login); kelola user khusus admin
+    $middleware->web(append: [\App\Http\Middleware\WajibLogin::class, \App\Http\Middleware\AksesModul::class]);
+
     $middleware->alias([
         'freeze'  => \App\Http\Middleware\CheckWarehouseFreeze::class,
         'module'  => \App\Http\Middleware\CheckModuleAccess::class,

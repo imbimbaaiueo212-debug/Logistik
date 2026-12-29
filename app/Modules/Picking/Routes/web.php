@@ -50,6 +50,17 @@ Route::prefix('picking')->name('picking.')->group(function () {
             ->defaults('jenis', $jenisLogistik)->name("logistik.{$jenisLogistik}.status");
     }
 
+    // ===== RUMAH DLC / EBT / INV / BSS (Persiapan dibaca dari Rekap Aktual rumahnya) =====
+    // Daftarnya ada di tab halaman Jakarta Pasif (?jenis=DLC); di sini hanya aksi simpannya.
+    foreach (['dlc', 'ebt', 'inv', 'bss'] as $rumah) {
+        Route::post("/rumah/{$rumah}/checklist", [PickingLogistikController::class, 'updateChecklist'])
+            ->defaults('jenis', $rumah)->name("rumah.{$rumah}.checklist");
+        Route::post("/rumah/{$rumah}/pic", [PickingLogistikController::class, 'updatePic'])
+            ->defaults('jenis', $rumah)->name("rumah.{$rumah}.pic");
+        Route::post("/rumah/{$rumah}/status", [PickingLogistikController::class, 'updateStatus'])
+            ->defaults('jenis', $rumah)->name("rumah.{$rumah}.status");
+    }
+
     // Barang Majalah/Kalender sudah datang (membuka HOLD Picking)
     Route::get('/barang', [KetersediaanBarangController::class, 'index'])->name('barang.index');
     Route::post('/barang', [KetersediaanBarangController::class, 'store'])->name('barang.store');

@@ -23,6 +23,7 @@ class ItemsImport
         'sku' => 'sku', 'name' => 'name', 'namaproduk' => 'name', 'nama' => 'name', 'satuan' => 'satuan',
         'satuanjual' => 'satuan_jual', 'isijual' => 'isi_jual', 'beratsatuan' => 'berat_satuan', 'beratpaket' => 'berat_paket', 'status' => 'status', 'isi' => 'isi',
         'role' => 'role', 'tanggalrilis' => 'tanggal_rilis', 'hal' => 'hal', 'lembar' => 'lembar', 'kertas' => 'kertas',
+        'ukuran' => 'ukuran',
     ];
 
     public function jalankan($file): void
@@ -65,6 +66,7 @@ class ItemsImport
             foreach ($d as $k => $v) {
                 if ($v === '') { $d[$k] = null; }
             }
+            if (! Item::ukuranAktif()) { unset($d['ukuran']); } // kolom belum ada: SQL belum dijalankan
             if (! empty($d['kategori'])) {
                 $d['kategori_id'] = Category::where('nama', $d['kategori'])->value('id');
             }

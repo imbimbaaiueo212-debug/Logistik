@@ -44,6 +44,12 @@ class ManualModulSyncController extends Controller
                 continue;
             }
 
+            // order Pasif tanpa ID Pesanan dicocokkan lewat "Cocokkan Order Shop" (pakai SKU + tanggal), bukan tebakan No Cab + nama
+            if ($orderId === '' && ! empty($manual->jenis_pasif)) {
+                $skippedNoMatch++;
+                continue;
+            }
+
             $bimbashopQuery = BimbashopOrder::query();
 
             if ($orderId !== '') {
@@ -161,6 +167,9 @@ class ManualModulSyncController extends Controller
             if (!empty($dataUpdate)) {
                 $dataUpdate['catatan'] = trim(($manual->catatan ?? '') . "\n[SYNC BIMBA] " . now()->format('d/m/Y H:i'));
                 $manual->update($dataUpdate);
+                if (isset($dataUpdate['order_id'])) {
+                    \App\Modules\OrderManual\Services\PropagasiIdPesan::terapkan([$manual->id], $dataUpdate['order_id']);
+                }
                 $updated++;
             }
         }

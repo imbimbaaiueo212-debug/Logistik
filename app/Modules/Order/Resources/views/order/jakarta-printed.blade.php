@@ -46,7 +46,7 @@
         </div>
 
         <!-- Filter Kategori -->
-        <div class="flex items-center gap-2 bg-white rounded-3xl p-1 shadow border">
+        <div class="flex flex-wrap items-center gap-2 bg-white rounded-3xl p-1 shadow border max-w-full">
             <a href="{{ route('order.jakarta-aktif') }}"
                 class="bg-gray-600 text-white px-5 py-3 rounded-2xl font-semibold hover:bg-gray-700">
                     kembali

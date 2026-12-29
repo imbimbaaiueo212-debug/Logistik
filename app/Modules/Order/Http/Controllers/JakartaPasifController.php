@@ -69,7 +69,7 @@ private function namaUnitPasif($jenis, $idPesan, $billingCompany, $billingLastNa
         }
     }
 
-    return $this->resolveNamaUnit($billingCompany, $billingLastName, $default);
+    return $this->resolveNamaUnit($billingCompany, $billingLastName, $default, $billingFirstName);
 }
 
 public function jakartaPasif(Request $request)
@@ -404,7 +404,7 @@ public function syncJktPasifFromBimbashop()
         $kirim = mb_substr($kirim, 0, 255);   // kolom kirim maksimal 255 karakter
 
         $ongkir = (int) ($firstItem->ship_total ?? 0);
-        $statusKirim = $ongkir > 0 ? 'Dikirim' : 'Diambil';
+        $statusKirim = \App\Modules\Order\Support\ShippingMethod::statusKirim($ongkir, $firstItem->shipping_method ?? null);
 
         // =================================================
         // DATA HEADER
@@ -567,6 +567,16 @@ public function bulkActionJakartaPasif(Request $request)
         // Hanya jenis yang dipilih yang masuk Rekap Aktual
         if (strtoupper((string) $jakarta->jenis) !== $jenisProses) continue;
 
+        // Kunci baris + transaksi per order: klik ganda / dua orang bersamaan tidak membuat Rekap dobel,
+        // dan status processed + Rekap + Picking tersimpan satu paket (gagal di tengah = batal semua).
+        DB::beginTransaction();
+        $terkunci = $kelasHeader::whereKey($id)->lockForUpdate()->first();
+        if (!$terkunci || $terkunci->is_processed) {
+            DB::rollBack();
+            continue;
+        }
+        $jakarta = $terkunci;
+
         $statusKirim  = $update['status_kirim'] ?? $jakarta->status_kirim;
         $jasaKurir    = $update['jasa_kurir'] ?? $jakarta->ekspedisi;
         $serviceKurir = $update['service_kurir'] ?? $jakarta->service_pengiriman;
@@ -608,6 +618,7 @@ public function bulkActionJakartaPasif(Request $request)
 
         $allItems = $jakarta->items()->with('product')->get();
         if ($allItems->isEmpty()) {
+            DB::commit();
             $successCount++;
             continue;
         }
@@ -665,7 +676,7 @@ public function bulkActionJakartaPasif(Request $request)
             }
 
             $pengiriman = $jasaKurir
-                ?: ($jakarta->ekspedisi ?? ($statusKirim === 'Diambil' ? 'Diambil' : '-'));
+                ?: ($jakarta->ekspedisi ?: ($statusKirim === 'Diambil' ? 'Diambil' : 'Dikirim'));
 
             $servicePengiriman = $serviceKurir
                 ?: (in_array(strtolower($statusKirim ?? ''), ['diambil', 'ambil']) ? 'Diambil' : null);
@@ -700,6 +711,7 @@ public function bulkActionJakartaPasif(Request $request)
             }
         }
 
+        DB::commit();
         $successCount++;
     }
 
@@ -799,6 +811,7 @@ public function getModalDataPasif(Request $request)
         : JakartaPasif::class;
 
     $data = $kelasHeader::whereIn('id', $ids)
+        ->when($kelasHeader === JakartaPasif::class, fn ($q) => $q->where(fn ($w) => $w->where('jenis', 'JKTP')->orWhereNull('jenis')))
         ->select([
             'id', 'id_pesan', 'nama_unit', 'status_pembayaran', 'jenis_bank',
             'pesanan', 'status_kirim', 'payment_date', 'is_processed',
@@ -861,6 +874,10 @@ public function getFilteredIdsPasif(Request $request)
         : JakartaPasif::class;
 
     $query = $kelasHeader::query();
+    if ($kelasHeader === JakartaPasif::class) {
+        // tabel jakarta_pasif hanya untuk JKTP: baris rumah lain tidak boleh ikut
+        $query->where(fn ($w) => $w->where('jenis', 'JKTP')->orWhereNull('jenis'));
+    }
 
     if ($request->filled('start_date')) {
         $query->whereDate('tgl_pesan', '>=', $request->start_date);

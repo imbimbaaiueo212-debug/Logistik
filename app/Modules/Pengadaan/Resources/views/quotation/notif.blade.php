@@ -15,16 +15,7 @@
     @endif
 
     @if($aksi === 'approve')
-        @if(!empty($po))
-            <p>Purchase Order <b>PO #{{ $po->id }}</b> sudah dibuat otomatis dengan harga sesuai Purchase Request.</p>
-        @else
-            <p style="color:#b91c1c;">PO belum berhasil dibuat otomatis: {{ $poError }}. Buat dari menu Purchase Request dengan tombol Convert PO.</p>
-        @endif
-        @if(!empty($kirimSupplier))
-            <p style="color:{{ $kirimSupplier['status'] === 'terkirim' ? '#16a34a' : '#b45309' }};">
-                Supplier {{ $kirimSupplier['supplier'] }}: {{ $kirimSupplier['pesan'] }}
-            </p>
-        @endif
+        <p>Token: <b style="letter-spacing:3px;">{{ $token }}</b>. Buat PO di menu Purchase Order dengan No PR <b>{{ $nomor }}</b> dan token ini.</p>
         <p>Lampiran: Purchase Request versi disetujui (PDF dan Excel){{ $adaTtd ? ' lengkap dengan tanda tangan.' : '.' }}</p>
         @if(!$adaTtd)
             <p style="color:#b45309;">Catatan: file tanda tangan belum ditemukan di server, jadi lampiran belum memuat tanda tangan.</p>

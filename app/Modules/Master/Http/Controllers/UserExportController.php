@@ -104,14 +104,56 @@ class UserExportController extends Controller
     private const KOLOM_EDIT = [
         'user_login', 'user_email', 'display_name', 'first_name', 'last_name', 'roles',
         'billing_first_name', 'billing_last_name', 'billing_email', 'billing_phone', 'billing_address_1', 'billing_city',
-        'shipping_first_name', 'shipping_last_name',
+        'shipping_first_name', 'shipping_last_name', 'shipping_address_1',
     ];
+
+    /** Pilihan dropdown (Select2) untuk form Edit / Tambah. */
+    private function opsiForm(): array
+    {
+        $roles = [];
+        UserExportBimbaShop::query()->whereNotNull('roles')->where('roles', '!=', '')->distinct()->pluck('roles')->each(function ($r) use (&$roles) {
+            foreach (explode(',', (string) $r) as $x) {
+                $x = trim($x);
+                if ($x !== '') {
+                    $roles[$x] = true;
+                }
+            }
+        });
+        $roles = array_keys($roles);
+        sort($roles, SORT_NATURAL | SORT_FLAG_CASE);
+
+        $nim = [];
+        $cab = [];
+        foreach (\Illuminate\Support\Facades\DB::table('unit_kemitraan')->get(['no_cab', 'bimba_aiueo_unit', 'no_induk_mitra']) as $u) {
+            $kode = trim((string) explode(' - ', (string) $u->no_induk_mitra)[0]);
+            if ($kode !== '' && ! isset($nim[$kode])) {
+                $nim[$kode] = $kode . (str_contains((string) $u->no_induk_mitra, ' - ') ? ' - ' . trim(explode(' - ', (string) $u->no_induk_mitra, 2)[1]) : '');
+            }
+            $c = trim((string) $u->no_cab);
+            if ($c !== '') {
+                $cab[$c] = $c . ' - ' . trim((string) $u->bimba_aiueo_unit);
+            }
+        }
+        ksort($nim, SORT_NATURAL);
+        ksort($cab, SORT_NATURAL);
+
+        return ['roles' => $roles, 'nim' => $nim, 'cab' => $cab];
+    }
+
+    /** roles dari form (array Select2 atau teks) -> "a, b, c" tanpa duplikat. */
+    private function rolesKeString($v): string
+    {
+        $arr = is_array($v) ? $v : explode(',', (string) $v);
+        $arr = array_values(array_unique(array_filter(array_map(fn ($x) => trim((string) $x), $arr), fn ($x) => $x !== '')));
+
+        return implode(', ', $arr);
+    }
 
     public function edit($id)
     {
         $user = UserExportBimbaShop::query()->where('ID', $id)->firstOrFail();
 
-        return view('master::user-export.edit', ['user' => $user, 'kolom' => self::KOLOM_EDIT]);
+        return view('master::user-export.edit', ['user' => $user, 'kolom' => self::KOLOM_EDIT, 'opsi' => $this->opsiForm()]);
     }
 
     public function update(Request $request, $id)
@@ -122,17 +164,58 @@ class UserExportController extends Controller
         foreach (self::KOLOM_EDIT as $k) {
             $rules[$k] = in_array($k, ['user_email', 'billing_email'], true) ? 'nullable|email|max:255' : 'nullable|string|max:500';
         }
+        $rules['roles'] = 'nullable'; // dari Select2 berupa array, atau teks dipisah koma
+        $request->merge(['roles' => $this->rolesKeString($request->input('roles'))]);
         $data = $request->validate($rules);
-
-        // roles dirapikan: pisah koma, tanpa spasi berlebih
-        if (array_key_exists('roles', $data)) {
-            $data['roles'] = implode(', ', array_filter(array_map('trim', explode(',', (string) $data['roles']))));
-        }
 
         UserExportBimbaShop::query()->where('ID', $id)->update($data);
 
         return redirect()->route('user.export', ['search' => $id])
             ->with('success', "✅ User {$id} berhasil diperbarui.");
+    }
+
+    public function create()
+    {
+        return view('master::user-export.create', ['kolom' => self::KOLOM_EDIT, 'opsi' => $this->opsiForm()]);
+    }
+
+    public function store(Request $request)
+    {
+        $rules = ['ID' => 'nullable|integer|min:1|unique:user_export_bimba_shop,ID', 'user_login' => 'required|string|max:255'];
+        foreach (self::KOLOM_EDIT as $k) {
+            if ($k === 'user_login') {
+                continue;
+            }
+            $rules[$k] = in_array($k, ['user_email', 'billing_email'], true) ? 'nullable|email|max:255' : 'nullable|string|max:500';
+        }
+        $rules['roles'] = 'nullable';
+        $request->merge(['roles' => $this->rolesKeString($request->input('roles'))]);
+        $data = $request->validate($rules, [
+            'ID.unique'           => 'ID itu sudah dipakai user lain.',
+            'user_login.required' => 'User Login wajib diisi.',
+        ]);
+
+        // ID kosong = otomatis (ID terbesar + 1). Bila ada ID WooCommerce yang asli, isi di form supaya sama dengan data import.
+        $id = (int) ($data['ID'] ?? 0) ?: ((int) UserExportBimbaShop::query()->max('ID') + 1);
+        unset($data['ID']);
+
+        $baris = $data + [
+            'ID'              => $id,
+            'customer_id'     => $id,
+            'user_nicename'   => $data['user_login'],
+            'user_registered' => now(),
+            'last_update'     => now(),
+            'user_status'     => 0,
+            'orders'          => 0,
+            'total_spent'     => 0,
+            'aov'             => 0,
+        ];
+        $baris = array_map(fn ($v) => $v === '' ? null : $v, $baris);
+
+        UserExportBimbaShop::query()->forceCreate($baris);
+
+        return redirect()->route('user.export', ['search' => $id])
+            ->with('success', "✅ User {$id} berhasil ditambahkan.");
     }
 
     public function destroy($id)

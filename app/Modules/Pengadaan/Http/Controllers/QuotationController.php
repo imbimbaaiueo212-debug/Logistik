@@ -39,7 +39,9 @@ class QuotationController extends Controller
         $products = Product::all();
         $suppliers = Supplier::all();
 
-        return view('pengadaan::quotation.create', compact('products','suppliers'));
+        $nomorBaru = Quotation::nomorBerikutnya();
+
+        return view('pengadaan::quotation.create', compact('products','suppliers', 'nomorBaru'));
     }
 
     public function store(Request $request)
@@ -50,10 +52,10 @@ class QuotationController extends Controller
         'items' => 'required|array|min:1'
     ]);
 
-    DB::transaction(function () use ($request) {
+    $nomor = DB::transaction(function () use ($request) {
 
         $quotation = Quotation::create([
-            'number' => 'PR-' . time(),
+            'number' => Quotation::nomorBerikutnya(true),
             'date' => $request->date,
             'status' => 'draft',
             'total' => $request->total ?? 0
@@ -84,10 +86,12 @@ class QuotationController extends Controller
                 'price' => isset($item['price']) ? (float)$item['price'] : 0
             ]);
         }
+
+        return $quotation->number;
     });
 
     return redirect()->route('quotation.index')
-        ->with('success', 'Purchase Request berhasil dibuat');
+        ->with('success', 'Purchase Request ' . $nomor . ' berhasil dibuat');
 }
 
 public function edit($id)
@@ -176,29 +180,15 @@ public function update(Request $request, $id)
     return view('pengadaan::quotation.show', compact('quotation'));
 }
 
-    // 🔥 CONVERT KE PO
-   public function convertToPO($id, $supplierId)
-{
-    $quotation = Quotation::with(['items', 'suppliers.items'])->findOrFail($id);
-
-    // ❗ VALIDASI STATUS
-    if ($quotation->status !== 'approved') {
-        return back()->with('error', 'Purchase Request harus di-approve dulu');
+    /** PO sekarang dibuat dari menu Purchase Order dengan No PR + token. */
+    public function convertToPO($id, $supplierId)
+    {
+        return redirect()->route('po.index', ['pr' => $id])
+            ->with('success', 'Masukkan token Purchase Request untuk membuat PO.');
     }
-
-    try {
-        $this->buatPo($quotation, $supplierId);
-    } catch (\Throwable $e) {
-        report($e);
-
-        return back()->with('error', 'Gagal membuat PO: ' . $e->getMessage());
-    }
-
-    return back()->with('success', 'Berhasil convert ke Purchase Order');
-}
 
 /** Buat PO dari quotation (harga dibekukan dari quotation) dan ubah status quotation menjadi "created PO". */
-private function buatPo(Quotation $quotation, $supplierId): PurchaseOrder
+public function buatPo(Quotation $quotation, $supplierId): PurchaseOrder
 {
     $quotation->loadMissing(['items', 'suppliers.items']);
 
@@ -247,13 +237,11 @@ private function buatPo(Quotation $quotation, $supplierId): PurchaseOrder
     });
 }
 
-/**
- * Setujui quotation lalu langsung buat PO-nya.
- * Kembalian: [PurchaseOrder|null, pesanError|null]. Kalau PO gagal dibuat, status tetap "approved".
- */
-private function setujuiDanBuatPo(Quotation $quotation, string $oleh): array
+/** Setujui Purchase Request dan buat tokennya. PO dibuat terpisah di menu Purchase Order. */
+private function setujui(Quotation $quotation, string $oleh): void
 {
     $quotation->update(['status' => 'approved']);
+    $quotation->pastikanToken();
 
     if (\Illuminate\Support\Facades\Schema::hasColumn('quotations', 'disetujui_oleh')) {
         DB::table('quotations')->where('id', $quotation->id)->update([
@@ -261,16 +249,22 @@ private function setujuiDanBuatPo(Quotation $quotation, string $oleh): array
             'disetujui_pada'  => now(),
         ]);
     }
+}
+
+/** Kirim PO ke email supplier, dipanggil setelah PO dibuat dari Purchase Request. */
+public function kirimEmailPo(Quotation $quotation, PurchaseOrder $po): array
+{
+    $quotation = Quotation::with(['items.product', 'suppliers.supplier', 'suppliers.items'])->findOrFail($quotation->id);
+    $waktu = $quotation->disetujui_pada ? \Carbon\Carbon::parse($quotation->disetujui_pada)->format('d/m/Y H:i') : '';
 
     try {
-        $supplierId = optional($quotation->suppliers->first())->supplier_id;
-        $po = $this->buatPo($quotation->fresh(['items', 'suppliers.items']), $supplierId);
+        $data = DokumenCetak::denganTtd($this->dataKirim($quotation), $quotation->disetujui_oleh ?: '-', $waktu);
 
-        return [$po, null];
+        return $this->kirimPoKeSupplier($data, $po);
     } catch (\Throwable $e) {
         report($e);
 
-        return [null, $e->getMessage()];
+        return ['status' => 'gagal', 'pesan' => 'Email ke supplier gagal disiapkan: ' . $e->getMessage()];
     }
 }
 
@@ -373,13 +367,9 @@ public function approve($id)
         return back()->with('error', 'Purchase Request belum dikirim');
     }
 
-    [$po, $error] = $this->setujuiDanBuatPo($quotation, optional(Auth::user())->name ?? '-');
+    $this->setujui($quotation, optional(Auth::user())->name ?? '-');
 
-    if (! $po) {
-        return back()->with('error', 'Purchase Request disetujui, tetapi PO gagal dibuat: ' . $error . ' Gunakan tombol Convert PO untuk mencoba lagi.');
-    }
-
-    return back()->with('success', 'Purchase Request disetujui dan PO #' . $po->id . ' langsung dibuat.');
+    return back()->with('success', 'Purchase Request ' . $quotation->number . ' disetujui. Token: ' . $quotation->token . '. Buat PO di menu Purchase Order.');
 }
 
 public function reject($id)
@@ -505,12 +495,10 @@ public function responSimpan(Request $request, $id, $aksi)
     $catatan = trim((string) $request->input('catatan', ''));
     $oleh = optional(Auth::user())->name ?? '-';
     $waktu = now()->format('d/m/Y H:i');
-    $po = null;
-    $poError = null;
     $lampiran = [];
 
     if ($aksi === 'approve') {
-        [$po, $poError] = $this->setujuiDanBuatPo($quotation, $oleh);
+        $this->setujui($quotation, $oleh);
 
         // PDF dan Excel versi bertanda tangan
         $data = DokumenCetak::denganTtd($data, $oleh, $waktu);
@@ -526,21 +514,13 @@ public function responSimpan(Request $request, $id, $aksi)
         $quotation->update(['status' => 'rejected']);
     }
 
-    // Setelah disetujui: kirim PO (PDF + Excel bertanda tangan) ke email supplier.
-    $kirimSupplier = null;
-    if ($aksi === 'approve') {
-        $kirimSupplier = $this->kirimPoKeSupplier($data, $po);
-    }
-
     try {
         Mail::send('pengadaan::quotation.notif', $data + [
             'aksi'     => $aksi,
             'catatan'  => $catatan,
             'waktu'    => $waktu,
             'oleh'     => $oleh,
-            'po'       => $po,
-            'poError'  => $poError,
-            'kirimSupplier' => $kirimSupplier,
+            'token'    => $quotation->token,
             'adaTtd'   => ! empty($data['ttdPath'] ?? null),
         ], function ($m) use ($data, $aksi, $lampiran) {
             $m->to(self::EMAIL_TUJUAN)->subject(
@@ -558,9 +538,7 @@ public function responSimpan(Request $request, $id, $aksi)
         'aksi'    => $aksi,
         'status'  => $quotation->fresh()->status,
         'hasil'   => $aksi,
-        'poId'    => optional($po)->id,
-        'poError' => $poError,
-        'kirimSupplier' => $kirimSupplier,
+        'token'   => $quotation->token,
     ]);
 }
 

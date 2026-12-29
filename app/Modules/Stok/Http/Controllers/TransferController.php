@@ -26,7 +26,7 @@ class TransferController extends Controller
     // HALAMAN FORM
     public function create()
     {
-        $warehouses = Warehouse::all();
+        $warehouses = Warehouse::operasional()->get();
         return view('stok::transfer.create', compact('warehouses'));
     }
 
@@ -46,6 +46,13 @@ class TransferController extends Controller
 {
     if ($request->from_warehouse == $request->to_warehouse) {
         return back()->with('error', 'Gudang tidak boleh sama!');
+    }
+
+    $itemsValid = collect($request->items ?? [])
+        ->filter(fn ($i) => ($i['qty'] ?? 0) > 0 && !empty($i['product_id']));
+
+    if ($itemsValid->isEmpty()) {
+        return back()->withInput()->with('error', 'Isi minimal satu produk dengan jumlah lebih dari 0');
     }
 
     DB::beginTransaction();
@@ -83,7 +90,7 @@ class TransferController extends Controller
     public function edit($id)
 {
     $transfer = Transfer::with('items.product')->findOrFail($id);
-    $warehouses = Warehouse::all();
+    $warehouses = Warehouse::operasional()->get();
 
     return view('stok::transfer.edit', compact('transfer', 'warehouses'));
 }
@@ -207,16 +214,16 @@ public function show($id)
 
 public function approve($id, \App\Modules\Stok\Services\StockService $stockService)
 {
-    $transfer = Transfer::with('items')->findOrFail($id);
-
-    // ❌ jangan approve dua kali
-    if ($transfer->status != 'pending') {
-        return back()->with('error', 'Transfer sudah diproses');
-    }
-
     DB::beginTransaction();
 
     try {
+        // kunci baris supaya klik approve ganda tidak memindahkan stok dua kali
+        $transfer = Transfer::with('items')->lockForUpdate()->findOrFail($id);
+
+        if ($transfer->status != 'pending') {
+            DB::rollback();
+            return back()->with('error', 'Transfer sudah diproses');
+        }
 
         foreach ($transfer->items as $item) {
 

@@ -93,7 +93,7 @@
 </head>
 <body>
 
-<a href="{{ url('/order/jakarta-pasif/picking-list-pdf/' . ($item->id ?? 0)) }}"
+<a href="{{ url('/order/jakarta-pasif/picking-list-pdf/' . ($item->id ?? 0)) . '?jenis=' . urlencode(request('jenis', 'JKTP')) }}"
    target="_blank"
    class="print-btn"
    style="position:fixed; top:20px; right:20px; padding:8px 16px;
@@ -183,7 +183,7 @@
                             ?? '-' }}
                     </strong><br>
                     <strong>
-                        {{ $item->pengiriman ?? $picking->ekspedisi ?? '-' }}
+                        {{ (filled($item->pengiriman) && trim($item->pengiriman) !== '-') ? $item->pengiriman : (filled($picking->ekspedisi ?? null) ? $picking->ekspedisi : 'Dikirim') }}
                         |
                         {{ $item->service_pengiriman ?? $picking->service_pengiriman ?? '-' }}
                     </strong>

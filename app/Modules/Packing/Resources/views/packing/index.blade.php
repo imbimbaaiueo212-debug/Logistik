@@ -16,7 +16,7 @@
         </div>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
 
         {{-- Jakarta Aktif --}}
         <a href="{{ route('packing.jakarta.aktif') }}" class="group">
@@ -41,7 +41,7 @@
         </a>
 
         {{-- InterVio (DLC) --}}
-        <a href="#" class="group">
+        <a href="{{ route('packing.rumah', 'dlc') }}" class="group">
             <div class="bg-white rounded-3xl shadow p-8 hover:shadow-xl transition-all h-full">
                 <svg class="w-10 h-10 mb-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M3.5 8.5 12 4l8.5 4.5-8.5 4.5-8.5-4.5Z"/><path d="M3.5 8.5v7L12 20l8.5-4.5v-7"/><path d="M12 13v7"/>
@@ -52,13 +52,34 @@
         </a>
 
         {{-- English biMBA Talk --}}
-        <a href="#" class="group">
+        <a href="{{ route('packing.rumah', 'ebt') }}" class="group">
             <div class="bg-white rounded-3xl shadow p-8 hover:shadow-xl transition-all h-full">
                 <svg class="w-10 h-10 mb-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M3.5 8.5 12 4l8.5 4.5-8.5 4.5-8.5-4.5Z"/><path d="M3.5 8.5v7L12 20l8.5-4.5v-7"/><path d="M12 13v7"/>
                 </svg>
                 <h3 class="text-2xl font-semibold mb-2">English biMBA Talk</h3>
                 <p class="text-gray-500 text-sm">Packing EBT</p>
+            </div>
+        </a>
+
+        {{-- Logistik Aktif / Pasif --}}
+        <a href="{{ route('packing.rumah', 'logistik-aktif') }}" class="group">
+            <div class="bg-white rounded-3xl shadow p-8 hover:shadow-xl transition-all h-full">
+                <svg class="w-10 h-10 mb-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3.5 8.5 12 4l8.5 4.5-8.5 4.5-8.5-4.5Z"/><path d="M3.5 8.5v7L12 20l8.5-4.5v-7"/><path d="M12 13v7"/>
+                </svg>
+                <h3 class="text-2xl font-semibold mb-2">Logistik Aktif</h3>
+                <p class="text-gray-500 text-sm">Packing Logistik Aktif</p>
+            </div>
+        </a>
+
+        <a href="{{ route('packing.rumah', 'logistik-pasif') }}" class="group">
+            <div class="bg-white rounded-3xl shadow p-8 hover:shadow-xl transition-all h-full">
+                <svg class="w-10 h-10 mb-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3.5 8.5 12 4l8.5 4.5-8.5 4.5-8.5-4.5Z"/><path d="M3.5 8.5v7L12 20l8.5-4.5v-7"/><path d="M12 13v7"/>
+                </svg>
+                <h3 class="text-2xl font-semibold mb-2">Logistik Pasif</h3>
+                <p class="text-gray-500 text-sm">Packing Logistik Pasif</p>
             </div>
         </a>
 

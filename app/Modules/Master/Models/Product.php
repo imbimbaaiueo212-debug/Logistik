@@ -81,6 +81,7 @@ class Product extends Model
         'tanggal_rilis',
         'jenis',
         'hal',
+        'ukuran',
         'lembar',
         'kertas',
         'kode',
@@ -125,6 +126,12 @@ class Product extends Model
 ];
 
 
+    /** Nama supplier dari relasi Produk Supplier (product_supplier), dipisah koma. Pakai with('suppliers') agar tidak N+1. */
+    public function namaSupplierRelasi(): string
+    {
+        return $this->suppliers->pluck('nama_supplier')->filter()->unique()->implode(', ');
+    }
+
     public function suppliers()
     {
         return $this->belongsToMany(
@@ -133,6 +140,46 @@ class Product extends Model
             'product_id',
             'supplier_id'
         )->withPivot('price');
+    }
+
+    // ================= KETERANGAN HARGA =================
+
+    /** Tahun + Tgl Rilis Harga Beli yang sedang berlaku (belum pernah disesuaikan = harga 2024, rilis dari Item). */
+    public function infoHargaBeli(): array
+    {
+        $bt = $this->hargaBatch;
+
+        // Penyesuaian terakhir hanya ACC Jual: keterangan Harga Beli mengikuti ACC Beli yang sebelumnya
+        if ($bt && $this->penyesuaianRows->contains(fn ($r) => $r->batch_id == $this->harga_batch_id && ! $r->beliSudahMasuk())) {
+            $bt = $this->barisBeliBelumJual
+                ->concat($this->penyesuaianRows->filter(fn ($r) => $r->beliSudahMasuk()))
+                ->sortByDesc('batch_id')->first()?->batch;
+        }
+
+        return $bt
+            ? self::susunInfo($bt->berlaku_mulai ?? $bt->created_at, $bt->tanggal_acc_beli ?? $bt->acc_beli_at)
+            : ['tahun' => '2024', 'rilis' => self::formatTanggal($this->tanggal_rilis)];
+    }
+
+    /** Sama untuk Harga Jual: baru berganti tahun setelah penyesuaian di-ACC Jual. */
+    public function infoHargaJual(): array
+    {
+        $baris = $this->penyesuaianRows->sortByDesc('diterapkan_pada')->first();
+        $bt = $baris?->batch;
+
+        return $bt
+            ? self::susunInfo($bt->berlaku_mulai ?? $bt->created_at, $bt->tanggal_acc_jual ?? $bt->published_at)
+            : ['tahun' => '2024', 'rilis' => self::formatTanggal($this->tanggal_rilis)];
+    }
+
+    private static function susunInfo($berlaku, $rilis): array
+    {
+        return ['tahun' => \Carbon\Carbon::parse($berlaku)->format('Y'), 'rilis' => self::formatTanggal($rilis)];
+    }
+
+    private static function formatTanggal($tanggal): string
+    {
+        return $tanggal ? \Carbon\Carbon::parse($tanggal)->format('d/m/Y') : '-';
     }
 
     // ================= ACCESSORS =================
@@ -220,9 +267,39 @@ public function barisBatchTerakhir()
         ->latestOfMany('id');
 }
 
+/** Baris yang sudah ACC Beli tetapi belum ACC Jual. */
+public function barisBeliBelumJual()
+{
+    return $this->hasMany(\App\Modules\Master\Models\PenyesuaianHarga::class, 'product_id')
+        ->whereNotNull('disetujui_beli_pada')
+        ->whereNull('diterapkan_pada');
+}
+
+/**
+ * Dasar kolom Harga (biMBA Logistik) di Rekap. Ini harga jual, jadi baru berganti setelah ACC Jual:
+ * selama baru ACC Beli, tetap dihitung dari harga beli dan rumus sebelumnya.
+ */
+public function dasarHargaLogistik(): array
+{
+    $terapan = $this->penyesuaianRows->sortByDesc('batch_id')->first();
+    $tunda = $this->barisBeliBelumJual
+        ->filter(fn ($r) => ! $terapan || $r->batch_id > $terapan->batch_id)
+        ->sortBy('batch_id')->first();
+
+    if ($tunda) {
+        return ['beli' => $tunda->harga_beli_sebelum, 'batch' => $terapan?->batch, 'info' => $this->infoHargaJual()];
+    }
+
+    // ACC Jual tanpa ACC Beli: harga jual dihitung dari harga beli penyesuaian
+    if ($terapan && ! $terapan->beliSudahMasuk()) {
+        return ['beli' => $terapan->harga_2026, 'batch' => $terapan->batch, 'info' => $this->infoHargaJual()];
+    }
+
+    return ['beli' => $this->harga_beli, 'batch' => $this->hargaBatch, 'info' => $this->infoHargaBeli()];
+}
+
 public function hargaBatch()
 {
     return $this->belongsTo(\App\Modules\Master\Models\PenyesuaianHargaBatch::class, 'harga_batch_id');
 }
-
 }

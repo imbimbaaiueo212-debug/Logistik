@@ -309,7 +309,7 @@
                 </td>
 
                 <td class="col-distribusi text-center">
-                    {{ $item->pengiriman ?? '-' }}<br>
+                    {{ (filled($item->pengiriman) && trim($item->pengiriman) !== '-') ? $item->pengiriman : 'Dikirim' }}<br>
                     <span style="font-size:8.5px;">{{ $item->service_pengiriman ?? '-' }}</span>
                 </td>
 

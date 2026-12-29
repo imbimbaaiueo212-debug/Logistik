@@ -6,7 +6,10 @@
 use Illuminate\Support\Facades\Route;
 use App\Modules\Distribusi\Http\Controllers\DistributionController;
 use App\Modules\Distribusi\Http\Controllers\DistributionOrderController;
+use App\Modules\Distribusi\Http\Controllers\DistributionRumahController;
 use App\Modules\Distribusi\Http\Controllers\ReturnDistributionController;
+
+Route::middleware('auth')->group(function () {
 
 Route::resource('distribution', DistributionController::class);
 Route::post('/distribution/{id}/approve', [DistributionController::class, 'approve'])->name('distribution.approve');
@@ -28,6 +31,12 @@ Route::prefix('distribution-order')
         Route::get('/intervio', [DistributionOrderController::class, 'intervio'])->name('intervio');
         Route::get('/ebt', [DistributionOrderController::class, 'ebt'])->name('ebt');
 
+        // DLC, EBT, INV, BSS, Logistik Aktif, Logistik Pasif (dari Packing Selesai)
+        Route::get('/rumah/{sumber}', [DistributionRumahController::class, 'index'])
+            ->where('sumber', '[a-z-]+')->name('rumah');
+        Route::put('/rumah-update/{id}', [DistributionRumahController::class, 'update'])
+            ->whereNumber('id')->name('rumah.update');
+
         // === MANUAL ===
         Route::get('/manual', [DistributionOrderController::class, 'manual'])->name('manual');
         Route::post('/manual/{id}/update', [DistributionOrderController::class, 'updateManual'])->name('manual.update');
@@ -45,3 +54,5 @@ Route::prefix('distribution-order')
         Route::put('/{distributionOrder}', [DistributionOrderController::class, 'update'])->name('update');
         Route::delete('/{distributionOrder}', [DistributionOrderController::class, 'destroy'])->name('destroy');
     });
+
+}); // /auth

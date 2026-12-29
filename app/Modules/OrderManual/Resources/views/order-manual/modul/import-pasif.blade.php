@@ -1,6 +1,6 @@
 @extends('layouts.panel')
 
-@section('title', 'Order Pasif')
+@section('title', 'Import Order Pasif')
 
 @push('styles')
 <style>
@@ -20,14 +20,14 @@
 <div class="max-w-6xl mx-auto">
     <div class="flex items-start justify-between flex-wrap gap-3">
         <div>
-            <h1 class="text-2xl font-semibold text-navy-950">Order Pasif</h1>
+            <h1 class="text-2xl font-semibold text-navy-950">Import Order Pasif</h1>
             <p class="text-sm text-navy-950/60 mt-1">Unit pasif memesan lewat Excel (tanpa Kasdana). Dua file diimport bersama, hasilnya satu order per unit.</p>
         </div>
         <a href="{{ route('order-manual-modul.manual') }}" class="inline-flex items-center gap-2 bg-white hover:bg-gray-50 border border-navy-950/10 text-navy-950 text-sm font-semibold px-5 py-2.5 rounded-xl">Kembali</a>
     </div>
 
     @if(session('success'))
-        <div class="mt-5 p-4 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{!! session('success') !!}</div>
+        <div class="mt-5 p-4 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{!! \App\Support\HtmlAman::bersih(session('success')) !!}</div>
     @endif
     @if(session('error'))
         <div class="mt-5 p-4 rounded-xl bg-red-50 text-red-700 text-sm">{!! e(session('error')) !!}</div>
@@ -243,6 +243,7 @@
                                 @if($b['murid'])<div class="text-[11px] text-blue-700">{{ $b['murid'] }} murid memesan kaos/ATK (nama + NIM tertaut)</div>@endif
                                 @if($b['selisih'])<div class="text-[11px] text-amber-700">Selisih: {{ implode('; ', $b['selisih']) }}</div>@endif
                                 @if($b['asing'])<div class="text-[11px] text-red-600">Kode tak dikenal (dilewati): {{ implode(', ', $b['asing']) }}</div>@endif
+                                @if(!empty($b['kurang_min']))<div class="text-[11px] text-amber-700">Di bawah minimum order (baris ini ditolak): {{ implode(' | ', $b['kurang_min']) }}</div>@endif
                             </td>
                             <td>
                                 <span class="ip-badge {{ $kelas }}">{{ $label }}</span>

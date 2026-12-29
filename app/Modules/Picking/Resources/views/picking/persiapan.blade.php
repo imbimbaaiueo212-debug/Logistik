@@ -48,7 +48,7 @@
 @endpush
 
 @section('content')
-<div class="max-w-screen-2xl mx-auto px-6 py-6">
+<div class="max-w-screen-2xl mx-auto px-0 sm:px-6 py-6">
 
     <!-- Header + Filter Kategori -->
     <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6">
@@ -57,31 +57,38 @@
             <h1 class="text-3xl font-bold text-gray-800">{{ $judul }}</h1>
             <p class="text-gray-600">{{ $sub }}</p>
         </div>
-        <div class="flex items-center gap-2 bg-white rounded-3xl p-1 shadow border">
+        <div class="flex flex-wrap items-center gap-2 bg-white rounded-3xl p-1 shadow border max-w-full">
             <a href="{{ route('picking.index') }}"
-               class="bg-gray-600 text-white px-5 py-3 rounded-2xl font-semibold hover:bg-gray-700">
+               class="bg-gray-600 text-white px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl font-semibold hover:bg-gray-700">
                 Menu
             </a>
             <a href="{{ route($routeIndex, array_filter(['jenis' => $jenisAktif ?? null])) }}"
-               class="px-6 py-3 rounded-3xl font-medium transition-all {{ !request('kategori') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
+               class="px-4 sm:px-6 py-2.5 sm:py-3 rounded-3xl font-medium transition-all {{ !request('kategori') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
                 Semua
             </a>
             <a href="{{ route($routeIndex, array_filter(['jenis' => $jenisAktif ?? null, 'kategori' => 'Modul'])) }}"
-               class="px-6 py-3 rounded-3xl font-medium transition-all {{ request('kategori') === 'Modul' ? 'bg-green-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
+               class="px-4 sm:px-6 py-2.5 sm:py-3 rounded-3xl font-medium transition-all {{ request('kategori') === 'Modul' ? 'bg-green-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
                 Modul
             </a>
             <a href="{{ route($routeIndex, array_filter(['jenis' => $jenisAktif ?? null, 'kategori' => 'Majalah'])) }}"
-               class="px-6 py-3 rounded-3xl font-medium transition-all {{ request('kategori') === 'Majalah' ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
+               class="px-4 sm:px-6 py-2.5 sm:py-3 rounded-3xl font-medium transition-all {{ request('kategori') === 'Majalah' ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
                 Majalah
             </a>
             <a href="{{ route($routeIndex, array_filter(['jenis' => $jenisAktif ?? null, 'kategori' => 'Sertifikat'])) }}"
-               class="px-6 py-3 rounded-3xl font-medium transition-all {{ request('kategori') === 'Sertifikat' ? 'bg-red-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
+               class="px-4 sm:px-6 py-2.5 sm:py-3 rounded-3xl font-medium transition-all {{ request('kategori') === 'Sertifikat' ? 'bg-red-600 text-white shadow-sm' : 'hover:bg-gray-100' }}">
                 Sertifikat
             </a>
         </div>
     </div>
 
     @include('picking::picking.partials.hold-banner')
+
+    @if(!empty($linkLama))
+    <p class="mb-3 text-sm text-gray-500">
+        Ada data Persiapan lama {{ $jenisAktif }} dari sebelum tabelnya dipisah.
+        <a href="{{ $linkLama }}" class="text-blue-600 underline">Lihat data lama</a>
+    </p>
+    @endif
 
     <!-- Filter -->
     @if(!empty($jenisTabs))

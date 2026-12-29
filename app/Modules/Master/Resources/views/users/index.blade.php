@@ -1,6 +1,10 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('content')
+
+@if (session('error'))
+    <div class="bg-red-100 text-red-700 text-sm p-3 rounded-lg mb-4">{{ session('error') }}</div>
+@endif
 
 @if (session('success'))
     <div class="bg-green-100 text-green-700 text-sm p-3 rounded-lg mb-4">
@@ -43,6 +47,17 @@
        class="inline-block bg-blue-500 hover:bg-blue-600 text-white text-xs px-3 py-1 rounded-lg">
         🔑 Reset
     </a>
+
+    <!-- RESET 2FA (bila HP user hilang) -->
+    @if($user->pakaiDuaFaktor())
+    <form action="{{ route('2fa.reset', $user->id) }}" method="POST" class="inline">
+        @csrf
+        <button onclick="return confirm('Matikan 2FA untuk user ini?')"
+            class="bg-purple-500 hover:bg-purple-600 text-white text-xs px-3 py-1 rounded-lg">
+            🔓 Reset 2FA
+        </button>
+    </form>
+    @endif
 
     <!-- DELETE -->
     <form action="{{ route('users.destroy', $user->id) }}" method="POST" class="inline">

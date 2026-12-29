@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('title', 'Stock Movement')
 
@@ -136,7 +136,7 @@
 
                         {{-- PRODUK --}}
                         <td class="p-3 font-semibold">
-                            {{ $m->product->name ?? '-' }}
+                            {{ $m->product->name ?? '-' }}@if(optional($m->product)->sku) <span class="text-xs text-gray-500">({{ $m->warehouse ? $m->warehouse->skuUntuk($m->product->sku) : $m->product->sku }})</span>@endif
                         </td>
 
                         {{-- GUDANG --}}

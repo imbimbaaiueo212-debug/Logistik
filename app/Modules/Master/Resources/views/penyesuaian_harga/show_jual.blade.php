@@ -1,11 +1,11 @@
 @extends('layouts.panel')
 
-@section('title', 'Penyesuaian Harga Jual')
+@section('title', 'Quotation Jual')
 
 @section('content')
 @include('partials.page-header', [
-    'title'     => $batch->namaTampil(),
-    'subtitle'  => 'Harga jual berlaku mulai ' . ($batch->berlaku_mulai ?? $batch->created_at)->translatedFormat('j F Y') . '. Dihitung otomatis dari Harga Beli baru. Masuk ke Master Product setelah ACC Beli dan ACC Jual.',
+    'title'     => $batch->judulPendek(),
+    'subtitle'  => 'Harga jual berlaku mulai ' . ($batch->berlaku_mulai ?? $batch->created_at)->translatedFormat('j F Y') . '. Dihitung otomatis dari Harga Beli penyesuaian. Masuk ke Master Product setelah ACC Jual (tidak menunggu ACC Beli).',
     'back'      => route('penyesuaian-harga-jual.index'),
     'backLabel' => 'Kembali',
 ])
@@ -17,6 +17,11 @@
     $inp = 'border border-gray-300 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#E85D2A]/40';
     $card = 'bg-white rounded-2xl shadow-sm border border-gray-100';
     $fmtPengali = fn ($v) => number_format($v, 2, ',', '.');
+    // keterangan di bawah setiap nominal: tahun harga + tanggal rilis / berlaku
+    $ket = fn (?array $k) => new \Illuminate\Support\HtmlString($k
+        ? '<span class="block whitespace-nowrap text-[10px] font-normal leading-tight text-gray-500">Harga ' . e($k['tahun']) . '</span>'
+            . ($k['ket'] ? '<span class="block whitespace-nowrap text-[10px] font-normal leading-tight text-gray-500">' . e($k['ket']) . '</span>' : '')
+        : '');
     $statusBatch = [
         'menunggu'    => 'bg-amber-100 text-amber-800',
         'menunggu_jual' => 'bg-blue-100 text-blue-800',
@@ -29,28 +34,33 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="text-xs text-gray-600 space-y-0.5">
             <div class="flex items-center gap-2 flex-wrap">
-                <span class="inline-block px-2 py-0.5 rounded-full text-xs {{ $statusBatch[$batch->status] ?? '' }}">{{ $batch->labelStatus() }}</span>
+                @php $stTahap = $batch->statusTahap('jual'); @endphp
+                <span class="inline-block px-2 py-0.5 rounded-full text-xs {{ $stTahap['warna'] }}">{{ $stTahap['label'] }}</span>
                 <span>No RA: <b>{{ $batch->no_ra ?: '-' }}</b> &middot; Supplier: <b>{{ $batch->supplier->nama_supplier ?? '-' }}</b> &middot;</span>
                 <span>Surat: <b>{{ $batch->nomor_surat ?: '-' }}</b>@if($batch->tanggal_surat) &middot; {{ $batch->tanggal_surat->format('d/m/Y') }}@endif</span>
             </div>
-            @if($batch->isMenunggu())
-                <div class="text-amber-700">Menunggu ACC Beli dulu di menu Penyesuaian Harga &rarr; Beli. Harga di Master Product belum berubah.</div>
-            @elseif($batch->isMenungguJual())
-                <div class="text-blue-700">ACC Beli sudah selesai: harga beli sudah masuk ke Master Product. Harga jual <b>belum berubah</b> sampai ACC Jual di bawah.</div>
+            @if($bolehReviewJual)
+                <div class="text-blue-700">ACC Jual hanya mengubah <b>harga jual</b>. Harga beli tidak ikut berubah; ACC Beli diputuskan terpisah di menu Quotation &rarr; Beli.</div>
             @endif
             @include('master::penyesuaian_harga._bukti_acc')
         </div>
         <a href="{{ route('penyesuaian-harga.show', $batch->id) }}" class="border border-[#162749] text-[#162749] px-4 py-2 rounded-xl text-sm hover:bg-gray-50">
-            {{ $batch->isMenunggu() ? 'Buka di Beli untuk ACC' : 'Lihat di Beli' }}
+            Lihat di Beli
         </a>
     </div>
 </div>
+@include('master::penyesuaian_harga._tombol_batal_acc')
 
 {{-- ===================== RUMUS HARGA JUAL (hanya tampil di layar, tidak ikut PDF) ===================== --}}
 <div class="{{ $card }} px-4 py-3 mb-4 border-l-4 border-l-[#E85D2A]">
     <div class="font-semibold text-[#162749] text-sm mb-2">Rumus Harga Jual</div>
 
-    @if($batch->isBelumFinal())
+    @if($sudahJual)
+        <div class="text-[11px] text-gray-500 mb-2">Rumus terkunci karena sudah ada ACC Jual. Batalkan ACC Jual untuk mengubahnya.</div>
+    @elseif($batch->isBelumFinal() || $batch->status === 'ditolak')
+        @if($batch->status === 'ditolak')
+            <div class="text-[11px] text-gray-500 mb-2">Dokumen ditolak: rumus tetap bisa diubah untuk menghitung ulang. Harga di Master Product tidak berubah.</div>
+        @endif
         <form method="POST" action="{{ route('penyesuaian-harga-jual.pengali', $batch->id) }}" class="flex flex-wrap items-end gap-3 mb-2">
             @csrf
             @if($errors->any()) <div class="w-full text-xs text-red-700">{{ $errors->first() }}</div> @endif
@@ -96,58 +106,21 @@
     </div>
 </div>
 
-@if($batch->isMenungguJual())
-<div class="{{ $card }} px-4 py-3 mb-4 border-l-4 border-l-green-600">
-    <div class="font-semibold text-[#162749] text-sm mb-1">ACC Jual</div>
-    <div class="text-xs text-gray-600 mb-2">
-        Harga beli sudah di-ACC. Centang produk yang harga beli &amp; harga jualnya mau dipindah ke Master Product (bulk). Yang tidak dicentang tidak berubah.
-        @if(request()->hasAny(['grup', 'kelompok', 'selisih', 'cari']))
-            <b class="text-[#E85D2A]">Filter sedang aktif: hanya baris yang tampil yang ikut dipilih.</b>
-        @endif
-    </div>
-    @if($bolehReviewJual)
-        <div class="flex flex-wrap gap-4 items-start">
-            <form method="POST" id="formSetujui" action="{{ route('penyesuaian-harga-jual.setujui', $batch->id) }}" onsubmit="return konfirmasiSetujui()" enctype="multipart/form-data" class="flex flex-wrap items-end gap-2">
-                @csrf
-                @if($errors->has('tanggal_acc') || $errors->has('bukti_acc'))
-                    <div class="w-full text-xs text-red-600">{{ $errors->first('tanggal_acc') ?: $errors->first('bukti_acc') }}</div>
-                @endif
-                <div>
-                    <label class="block text-[11px] text-gray-500 mb-0.5">Tanggal ACC <span class="text-red-500">*</span></label>
-                    <input type="date" name="tanggal_acc" value="{{ old('tanggal_acc') }}" required max="{{ now()->format('Y-m-d') }}" class="{{ $inp }}">
-                </div>
-                <div>
-                    <label class="block text-[11px] text-gray-500 mb-0.5">Bukti ACC bertanda tangan (belum wajib)</label>
-                    <input type="file" name="bukti_acc" accept=".pdf,.jpg,.jpeg,.png" class="{{ $inp }}">
-                </div>
-                <input type="text" name="catatan" placeholder="Catatan (opsional)" maxlength="500" class="{{ $inp }}">
-                <button class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">ACC Jual &amp; Publikasikan (<span id="jmlDipilih">0</span> dipilih)</button>
-            </form>
-            <form method="POST" action="{{ route('penyesuaian-harga-jual.tolak', $batch->id) }}" onsubmit="return confirm('Tolak ACC Jual? Harga jual tetap harga lama; harga beli yang sudah di-ACC Beli tetap berlaku.')" class="flex flex-wrap items-center gap-2">
-                @csrf
-                <input type="text" name="catatan" placeholder="Alasan penolakan" required minlength="5" maxlength="500" class="{{ $inp }}">
-                <button class="bg-red-600 text-white px-4 py-2 rounded-xl text-sm">Tolak</button>
-            </form>
-        </div>
-    @endif
-</div>
-@endif
-
 @php
     $rs = $ringkasSelisih;
     $fmtRp = fn ($x) => 'Rp ' . number_format(abs($x), 0, ',', '.');
 @endphp
 <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
     <div class="{{ $card }} px-4 py-3 border-l-4 border-l-green-600">
-        <div class="text-xs text-gray-500">Lebih tinggi dari harga jual 2024</div>
+        <div class="text-xs text-gray-500">Lebih tinggi dari harga jual saat ini</div>
         <div class="text-lg font-bold text-green-700">&#9650; {{ $rs['naik'] }} produk</div>
     </div>
     <div class="{{ $card }} px-4 py-3 border-l-4 border-l-red-600">
-        <div class="text-xs text-gray-500">Lebih rendah dari harga jual 2024</div>
+        <div class="text-xs text-gray-500">Lebih rendah dari harga jual saat ini</div>
         <div class="text-lg font-bold text-red-600">&#9660; {{ $rs['turun'] }} produk</div>
     </div>
     <div class="{{ $card }} px-4 py-3 border-l-4 border-l-gray-400">
-        <div class="text-xs text-gray-500">Sama dengan harga jual 2024</div>
+        <div class="text-xs text-gray-500">Sama dengan harga jual saat ini</div>
         <div class="text-lg font-bold text-gray-600">{{ $rs['sama'] }} produk</div>
     </div>
     <div class="{{ $card }} px-4 py-3 border-l-4 border-l-[#162749]">
@@ -169,8 +142,8 @@
         <label class="block text-xs font-medium text-gray-600 mb-1">Selisih</label>
         <select name="selisih" class="{{ $inp }}">
             <option value="">Semua</option>
-            <option value="naik" @selected(request('selisih') === 'naik')>Lebih tinggi dari 2024</option>
-            <option value="turun" @selected(request('selisih') === 'turun')>Lebih rendah dari 2024</option>
+            <option value="naik" @selected(request('selisih') === 'naik')>Lebih tinggi dari harga saat ini</option>
+            <option value="turun" @selected(request('selisih') === 'turun')>Lebih rendah dari harga saat ini</option>
         </select>
     </div>
     <div>
@@ -185,19 +158,49 @@
     </div>
 </form>
 
-<div class="{{ $card }} overflow-x-auto">
-    <table class="min-w-full text-sm">
+@if($bolehManual)
+<form id="formManual" method="POST" action="{{ route('penyesuaian-harga-jual.harga-manual', $batch->id) }}">@csrf</form>
+<div class="{{ $card }} p-4 mb-4 flex flex-wrap items-end gap-3 text-sm">
+    <div class="w-full text-xs text-gray-500">Centang <b>Manual</b> di kolom Aksi (paling kanan) untuk mengisi harga jual per <b>satuan</b> sendiri, tanpa rumus. Centang dilepas = kembali memakai rumus. Harga paket = harga satuan &times; Isi, dihitung saat ACC.</div>
+    <div>
+        <label class="block text-xs text-gray-600 mb-1">Samakan harga produk yang dicentang</label>
+        <input type="number" min="0" step="1" id="hargaSekaligus" placeholder="mis. 3500" class="w-36 rounded-lg border border-gray-300 px-2 py-1.5 text-sm text-right">
+    </div>
+    <button type="button" id="btnTerapkanManual" class="rounded-lg bg-[#162749] text-white px-3 py-1.5 text-sm">Isi ke yang dicentang</button>
+    <button type="submit" form="formManual" onclick="return confirm('Simpan harga manual? Produk yang tidak dicentang memakai rumus.')" class="ml-auto rounded-lg bg-[#E85D2A] text-white px-4 py-1.5 text-sm font-medium">Simpan Harga Manual</button>
+</div>
+@endif
+<style>
+    tr.is-manual .rumus-saja { display: none; }
+    tr:not(.is-manual) .manual-saja { display: none; }
+</style>
+
+<style>
+    .tabel-beku { overflow: auto; max-height: calc(100vh - 110px); }
+    .tabel-beku thead th { position: sticky; top: 0; z-index: 20; background-color: #162749; }
+</style>
+@include('master::penyesuaian_harga._keputusan', [
+    'aksi'       => route('penyesuaian-harga-jual.setujui', $batch->id),
+    'tahap'      => 'Jual',
+    'bolehPilih' => $bolehReviewJual,
+    'adaFilter'  => request()->filled('kelompok') || request()->filled('selisih') || request()->filled('grup') || request()->filled('cari'),
+    'urlReset'   => route('penyesuaian-harga-jual.show', $batch->id),
+])
+<div class="{{ $card }} tabel-beku">
+    <table class="min-w-full text-sm" id="tabelJual">
         <thead class="bg-[#162749] text-white text-xs uppercase">
             <tr>
-                <th rowspan="2" class="px-3 py-3 text-left">@if($bolehReviewJual)<input type="checkbox" id="pilihSemua" checked>@endif</th>
                 <th rowspan="2" class="px-3 py-3 text-left">No</th>
                 <th rowspan="2" class="px-3 py-3 text-left">Nama Produk</th>
-                <th colspan="2" class="px-3 pt-3 pb-1 text-center border-l border-white/20">Harga 2024</th>
-                <th colspan="3" class="px-3 pt-3 pb-1 text-center border-l border-white/20">Harga 2026</th>
-                <th rowspan="2" class="px-3 py-3 text-right border-l border-white/20">Selisih<br><span class="normal-case font-normal">(Bulat 2026 &minus; 2024)</span></th>
-                <th rowspan="2" class="px-3 py-3 text-right border-l border-white/20">Kenaikan %<br><span class="normal-case font-normal">(Selisih &divide; Jual 2024)</span></th>
-                <th rowspan="2" class="px-3 py-3 text-left border-l border-white/20">Keterangan</th>
-                <th rowspan="2" class="px-3 py-3 text-left">Status</th>
+                <th rowspan="2" class="px-3 py-3 text-left">SKU</th>
+                <th colspan="2" class="px-3 pt-3 pb-1 text-center border-l border-white/20">Harga Saat Ini</th>
+                <th colspan="3" class="px-3 pt-3 pb-1 text-center border-l border-white/20">Harga Penyesuaian</th>
+                <th rowspan="2" class="px-3 py-3 text-right border-l border-white/20">Selisih<br><span class="normal-case font-normal">(Bulat Penyesuaian &minus; Saat Ini)</span></th>
+                <th rowspan="2" class="px-3 py-3 text-right border-l border-white/20">Penyesuaian (%)<br><span class="normal-case font-normal">(Selisih &divide; Jual Saat Ini)</span></th>
+                <th colspan="2" class="px-3 pt-3 pb-1 text-center border-l border-white/20">Status ACC</th>
+                <th rowspan="2" class="px-3 py-3 text-left border-l border-white/20">Keterangan ACC</th>
+                <th rowspan="2" class="px-3 py-3 text-left border-l border-white/20">Role</th>
+                <th rowspan="2" class="px-3 py-3 text-left">Aksi @if($bolehManual)<label class="block normal-case font-normal text-[10px] whitespace-nowrap" title="Centang semua produk untuk harga manual"><input type="checkbox" id="pilihSemuaManual"> Manual semua</label>@endif</th>
             </tr>
             <tr>
                 <th class="px-3 pb-3 text-right border-l border-white/20">Harga Beli</th>
@@ -205,6 +208,8 @@
                 <th class="px-3 pb-3 text-right border-l border-white/20">Harga Beli</th>
                 <th class="px-3 pb-3 text-right">Harga Jual<br><span class="normal-case font-normal">Normal</span></th>
                 <th class="px-3 pb-3 text-right">Harga Jual<br><span class="normal-case font-normal">Bulat</span></th>
+                <th class="px-3 pb-3 text-center border-l border-white/20">Konfirmasi</th>
+                <th class="px-3 pb-3 text-center">Penyesuaian</th>
             </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
@@ -212,12 +217,23 @@
                 $grupSebelum = null;
                 $nomorGrup = 0;
                 $rows = $rows->sortBy(fn ($x) => ($jual[$x->id]['modul'] ?? false) ? 0 : 1)->values();
+                // Konfirmasi ACC Jual: true = disesuaikan, false = tidak disesuaikan, null = belum diputuskan
+    $cekSesuai = function ($r) use ($batch, $produk, $sudah26) {
+        if ($r->diterapkan_pada || (($sudah26[$r->id] ?? false) && $batch->status === 'dipublikasi' && ! $r->ditolak_jual_pada)) {
+            return true;
+        }
+        if ($r->ditolak_jual_pada) {
+            return false;
+        }
+
+        return $batch->status === 'ditolak' || ($batch->status === 'dipublikasi' && isset($produk[$r->id])) ? false : null;
+    };
             @endphp
             @forelse($rows as $r)
                 @php $labelGrup = ($jual[$r->id]['modul'] ?? false) ? 'Modul' : 'Selain Modul'; @endphp
                 @if($grupSebelum !== $labelGrup)
                     @php $grupSebelum = $labelGrup; $nomorGrup = 0; @endphp
-                    <tr class="bg-gray-50"><td colspan="12" class="px-3 py-2 font-semibold text-[#162749]">{{ $labelGrup }}
+                    <tr class="bg-gray-50 baris-grup"><td colspan="15" class="px-3 py-2 font-semibold text-[#162749]">{{ $labelGrup }}
                         <span class="font-normal text-gray-500">| (harga jual = harga beli &times; {{ $fmtPengali($labelGrup === 'Modul' ? $pengaliModul : $pengaliLain) }}@if($hargaTambahan > 0) + Rp {{ number_format($hargaTambahan, 0, ',', '.') }}@endif)</span></td></tr>
                 @endif
                 @php
@@ -233,96 +249,218 @@
                     $warnaPct = $persen === null || round($persen, 2) == 0 ? 'text-gray-400' : ($persen > 0 ? 'text-green-700' : 'text-red-600');
                     $panahPct = $persen === null || round($persen, 2) == 0 ? '' : ($persen > 0 ? '▲ ' : '▼ ');
                 @endphp
-                <tr class="hover:bg-gray-50">
-                    <td class="px-3 py-2">
-                        @if($bolehReviewJual && $p && ! $r->diterapkan_pada && $r->disetujui_beli_pada && ! ($sudah26[$r->id] ?? false))
-                            <input type="checkbox" class="cekBaris" name="ids[]" value="{{ $r->id }}" form="formSetujui" checked>
-                        @endif
-                    </td>
+                @php
+                    $bisaManual = $bolehManual && $p && ! $r->diterapkan_pada; $barisManual = $bisaManual && $r->harga_jual_manual !== null;
+                    $bisaPilih = $bolehReviewJual && $p && ! $r->diterapkan_pada && ! $r->ditolak_jual_pada;
+                    $sesuai = $cekSesuai($r);
+                @endphp
+                <tr class="hover:bg-gray-50 {{ $barisManual ? 'is-manual' : '' }}" data-lama="{{ $lama ?? '' }}" data-rumus="{{ ($j['rumus_satuan'] ?? null) !== null ? round($j['rumus_satuan']) : '' }}" data-kep="{{ $sesuai === true ? 'acc' : ($sesuai === false ? 'tolak' : '') }}">
                     <td class="px-3 py-2 text-gray-500">{{ ++$nomorGrup }}</td>
                     <td class="px-3 py-2">
                         <div class="font-medium">{{ $r->nama }}</div>
+                        @php $namaBeda = $p && mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $r->nama))) !== mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $p->name))); @endphp
+                        @if($namaBeda)
+                            <div class="mt-0.5"><span class="inline-block text-[10px] bg-amber-100 text-amber-800 border border-amber-300 rounded px-1.5 py-0.5">Nama di dokumen beda dari Master &mdash; periksa</span></div>
+                        @endif
                         @if($p)
                             <div class="text-[11px] text-gray-400">{{ $p->name }} ({{ $p->label }})
-                                &middot; <span class="{{ ($j['modul'] ?? false) ? 'text-[#162749]' : 'text-[#E85D2A]' }} font-medium">{{ ($j['modul'] ?? false) ? 'Modul' : 'Bukan Modul' }} &times;{{ $fmtPengali($j['pengali']) }}</span>
+                                <span class="rumus-saja">&middot; <span class="{{ ($j['modul'] ?? false) ? 'text-[#162749]' : 'text-[#E85D2A]' }} font-medium">{{ ($j['modul'] ?? false) ? 'Modul' : 'Bukan Modul' }} &times;{{ $fmtPengali($j['pengali']) }}</span></span>
+                                <span class="manual-saja text-purple-700 font-medium">&middot; Harga manual</span>
                             </div>
                         @endif
+                        @if((! $p || ($namaBeda && ! $r->disetujui_beli_pada)) && $batch->isBelumFinal() && ! $r->diterapkan_pada && \Illuminate\Support\Facades\Route::has('penyesuaian-harga.cocokkan'))
+                            <form method="POST" action="{{ route('penyesuaian-harga.cocokkan', [$batch->id, $r->id]) }}" class="mt-1 flex items-center gap-1">
+                                @csrf
+                                <select name="product_id" required class="selProduk border border-gray-300 rounded-lg px-2 py-1 text-xs max-w-[280px]">
+                                    <option value="">Cocokkan ke produk Master...</option>
+                                </select>
+                                <button class="bg-[#162749] text-white px-2 py-1 rounded-lg text-xs">Pakai</button>
+                            </form>
+                            @foreach(($saran[$r->id] ?? []) as $sg)
+                                <form method="POST" action="{{ route('penyesuaian-harga.cocokkan', [$batch->id, $r->id]) }}" class="mt-1 flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                                    @csrf
+                                    <input type="hidden" name="product_id" value="{{ $sg['id'] }}">
+                                    <span class="text-[11px] text-amber-800">{{ $loop->first ? 'Nama mirip di Master:' : 'atau:' }} <b>{{ $sg['name'] }}</b>{{ $sg['label'] ? ' (' . $sg['label'] . ')' : '' }} <span class="text-amber-600">&middot; {{ $sg['skor'] }}% mirip</span></span>
+                                    <button class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-0.5 rounded text-[11px]">Pakai ini</button>
+                                </form>
+                            @endforeach
+                        @endif
+                    
                     </td>
-                    <td class="px-3 py-2 text-right border-l border-gray-100">{{ $rp($j['beli_lama']) }}</td>
-                    <td class="px-3 py-2 text-right text-gray-600">{{ $rp($lama) }}</td>
-                    <td class="px-3 py-2 text-right border-l border-gray-100 font-semibold">{{ $rp($r->harga_2026) }}</td>
+                    <td class="px-3 py-2 font-mono text-xs text-gray-700 whitespace-nowrap">{{ $p ? ($p->sku ?: ($p->label ?: '-')) : '-' }}</td>
+                    <td class="px-3 py-2 text-right border-l border-gray-100">{{ $rp($j['beli_lama']) }}@if($j['beli_lama'] !== null) {{ $ket($ketHarga[$r->id]['beli_lama'] ?? null) }} @endif</td>
+                    <td class="px-3 py-2 text-right text-gray-600">{{ $rp($lama) }}@if($lama !== null) {{ $ket($ketHarga[$r->id]['jual_lama'] ?? null) }} @endif</td>
+                    <td class="px-3 py-2 text-right border-l border-gray-100 font-semibold">{{ $rp($r->harga_2026) }}{{ $ket($ketHarga[$r->id]['beli_baru'] ?? null) }}</td>
                     <td class="px-3 py-2 text-right text-gray-600">
+                        <span class="rumus-saja">
                         @if($j['asli_satuan'] !== null)
                             Rp {{ rtrim(rtrim(number_format($j['asli_satuan'], 2, ',', '.'), '0'), ',') }}
+                            {{ $ket($ketHarga[$r->id]['jual_baru'] ?? null) }}
                         @else - @endif
+                        </span>
+                        <span class="manual-saja">-</span>
                     </td>
-                    <td class="px-3 py-2 text-right font-semibold">{{ $rp($baru) }}</td>
-                    <td class="px-3 py-2 text-right whitespace-nowrap font-medium border-l border-gray-100 {{ $warnaSel }}">
-                        {{ $selisih === null ? '-' : $panahSel . ($selisih > 0 ? '+' : '') . number_format($selisih, 0, ',', '.') }}
+                    <td class="px-3 py-2 text-right font-semibold whitespace-nowrap">
+                        @if($bisaManual)
+                            <span class="rumus-saja">{{ $rp($baru) }}</span>
+                            <span class="manual-saja">
+                                <input type="number" min="0" step="1" name="harga_manual[{{ $r->id }}]" form="formManual" value="{{ $barisManual ? (float) $r->harga_jual_manual : '' }}" class="inputManual w-24 rounded-lg border border-purple-300 px-2 py-1 text-sm text-right font-semibold">
+                            </span>
+                        @else
+                            {{ $rp($baru) }}@if($j['manual'] ?? false)<div class="text-[10px] font-medium text-purple-700">Manual</div>@endif
+                        @endif
+                        @if($baru !== null || $bisaManual) {{ $ket($ketHarga[$r->id]['jual_baru'] ?? null) }} @endif
                     </td>
-                    <td class="px-3 py-2 text-right whitespace-nowrap {{ $warnaPct }}">
+                    <td class="selCell px-3 py-2 text-right whitespace-nowrap font-medium border-l border-gray-100 {{ $warnaSel }}">
+                        {{ $selisih === null ? '-' : $panahSel . ($selisih > 0 ? '+' : ($selisih < 0 ? '−' : '')) . 'Rp ' . number_format(abs($selisih), 0, ',', '.') }}
+                    </td>
+                    <td class="pctCell px-3 py-2 text-right whitespace-nowrap {{ $warnaPct }}">
                         {{ $persen === null ? '-' : $panahPct . ($persen > 0 ? '+' : '') . number_format($persen, 2, ',', '.') . '%' }}
                     </td>
-                    <td class="px-3 py-2 text-xs border-l border-gray-100 {{ $warnaSel }}">
-                        @if($selisih === null) -
-                        @elseif($selisih > 0) Harga jual 2026 lebih tinggi dari 2024
-                        @elseif($selisih < 0) Harga jual 2026 lebih rendah dari 2024
-                        @else Harga jual 2026 sama dengan 2024
+                    <td class="px-3 py-2 text-center border-l border-gray-100"><span class="text-lg text-green-700">&#10003;</span></td>
+                    <td class="px-3 py-2 text-center">
+                        @if($bisaPilih)
+                            @php $lama = old("keputusan.{$r->id}"); @endphp
+                            <div class="kep">
+                                <label title="ACC"><input type="radio" name="keputusan[{{ $r->id }}]" value="acc" form="formSetujui" {{ $lama === 'acc' ? 'checked' : '' }}><span class="ya">&#10003;</span></label>
+                                <label title="Tolak"><input type="radio" name="keputusan[{{ $r->id }}]" value="tolak" form="formSetujui" {{ $lama === 'tolak' ? 'checked' : '' }}><span class="tdk">&#10007;</span></label>
+                            </div>
+                        @elseif($sesuai === true) <span class="text-lg text-green-700">&#10003;</span>
+                        @elseif($sesuai === false) <span class="text-lg text-red-600">&#10007;</span>
+                        @else <span class="text-gray-400">-</span>
+                        @endif
+                        @if($r->diterapkan_pada)
+                            <div class="text-[10px] text-green-700 whitespace-nowrap">berlaku {{ $r->diterapkan_pada->format('d/m/Y') }}</div>
+                        @elseif($p && $sesuai === null && ! $bisaPilih)
+                            <div class="text-[10px] text-gray-500 whitespace-nowrap">Menunggu ACC Jual</div>
+                        @endif
+                    </td>
+                    <td class="px-3 py-2 text-xs border-l border-gray-100">
+                        @if($sesuai === true) Harga Jual Penyesuaian
+                        @elseif($sesuai === false) Harga Jual Saat Ini
+                        @elseif(! $p) Produk belum ketemu
+                        @else -
                         @endif
                     </td>
                     <td class="px-3 py-2">
-                        @if(! $p)
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">Produk belum ketemu</span>
-                        @elseif($r->diterapkan_pada)
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-800">Sudah berlaku</span>
-                            <div class="text-[10px] text-green-700 mt-0.5">&#10003; {{ $r->diterapkan_pada->format('d/m/Y') }}</div>
-                        @elseif($batch->status === 'ditolak')
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800">Ditolak</span>
-                        @elseif($batch->isMenunggu())
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">Menunggu ACC Beli</span>
-                        @elseif($batch->isMenungguJual() && $r->disetujui_beli_pada)
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs bg-blue-100 text-blue-800">Menunggu ACC Jual</span>
-                        @elseif($batch->isMenungguJual() && ! $sama)
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">Tidak disetujui di Beli</span>
-                        @elseif($sama)
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs bg-blue-100 text-blue-800">Tidak diubah</span>
-                        @else
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">Tidak dipilih</span>
+                        <span class="text-xs text-gray-700">{{ $p && $p->role ? ucfirst(str_replace('_', ' ', (string) $p->role)) : '-' }}</span>
+                    </td>
+                    <td class="px-3 py-2 whitespace-nowrap">
+                        @if($p && auth()->user()->isAdmin())
+                            <a href="{{ route('penyesuaian-harga-jual.edit', [$batch->id, $r->id]) }}" class="text-blue-600 hover:underline text-xs">Edit</a>
+                        @endif
+                        @if($bisaManual)
+                            <label class="block text-[11px] text-gray-500 mt-1"><input type="checkbox" class="cekManual" {{ $barisManual ? 'checked' : '' }} title="Isi harga jual sendiri (tanpa rumus)"> Manual</label>
                         @endif
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="12" class="px-3 py-8 text-center text-gray-400">Tidak ada data.</td></tr>
+                <tr><td colspan="15" class="px-3 py-8 text-center text-gray-400">Tidak ada data.</td></tr>
             @endforelse
         </tbody>
     </table>
+        <script>
+            // header 2 baris: baris kedua menempel tepat di bawah baris pertama
+            (function () {
+                var t = document.getElementById('tabelJual'); if (!t) return;
+                function atur() {
+                    var tr = t.querySelectorAll('thead tr'); if (tr.length < 2) return;
+                    var h = tr[0].getBoundingClientRect().height;
+                    tr[1].querySelectorAll('th').forEach(function (th) { th.style.top = h + 'px'; });
+                }
+                atur(); window.addEventListener('load', atur); window.addEventListener('resize', atur);
+            })();
+        </script>
+
 </div>
 
 <p class="text-xs text-gray-500 mt-3">
     Harga jual di halaman ini per <b>satuan</b>. Harga paket (dikali isi) dihitung otomatis saat di-ACC dan tersimpan di Master Product.
-    Untuk mengubah harga, import dan ACC di menu Penyesuaian Harga &rarr; Beli.
+    ACC Jual di halaman ini tidak mengubah harga beli.
 </p>
 
-@if($bolehReviewJual)
+@if($bolehManual)
 <script>
     (function () {
-        var semua = document.getElementById('pilihSemua');
-        function baris() { return document.querySelectorAll('.cekBaris'); }
-        function hitung() {
-            var n = 0; baris().forEach(function (c) { if (c.checked) n++; });
-            var el = document.getElementById('jmlDipilih'); if (el) el.textContent = n;
-            if (semua) semua.checked = n > 0 && n === baris().length;
-            return n;
+        var rupiah = function (n) { return Math.round(n).toLocaleString('id-ID'); };
+        function hitungBaris(tr) {
+            var inp = tr.querySelector('.inputManual'); if (!inp) return;
+            var lama = parseFloat(tr.dataset.lama);
+            var sel = tr.querySelector('.selCell'), pct = tr.querySelector('.pctCell');
+            // manual: angka yang diketik; bukan manual: hasil rumus
+            var v = parseFloat(tr.classList.contains('is-manual') ? inp.value : tr.dataset.rumus);
+            if (isNaN(v) || isNaN(lama) || lama <= 0) { return; }
+            [sel, pct].forEach(function (c) { if (c.dataset.kelas === undefined) { c.dataset.kelas = c.className.replace(/\s*text-(gray-400|green-700|red-600)/g, ''); } });
+            var d = v - lama, p = d / lama * 100;
+            var warna = d === 0 ? 'text-gray-400' : (d > 0 ? 'text-green-700' : 'text-red-600');
+            var panah = d === 0 ? '' : (d > 0 ? '\u25B2 ' : '\u25BC ');
+            sel.className = sel.dataset.kelas + ' ' + warna;
+            pct.className = pct.dataset.kelas + ' ' + warna;
+            sel.textContent = panah + (Math.round(d) > 0 ? '+' : (Math.round(d) < 0 ? '\u2212' : '')) + 'Rp ' + rupiah(Math.abs(d));
+            pct.textContent = panah + (p > 0 ? '+' : '') + p.toFixed(2).replace('.', ',') + '%';
         }
-        baris().forEach(function (c) { c.addEventListener('change', hitung); });
-        if (semua) semua.addEventListener('change', function () { baris().forEach(function (c) { c.checked = semua.checked; }); hitung(); });
-        window.konfirmasiSetujui = function () {
-            var n = hitung();
-            if (n === 0) { alert('Centang minimal satu produk yang harganya mau diubah.'); return false; }
-            return confirm('ACC Jual untuk ' + n + ' produk terpilih? Harga beli dan harga jual produk itu di Master Product akan berubah.');
-        };
-        hitung();
+        function atur(c) {
+            var tr = c.closest('tr'), inp = tr.querySelector('.inputManual');
+            tr.classList.toggle('is-manual', c.checked);
+            if (c.checked) { if (inp.value === '') inp.value = tr.dataset.rumus || ''; }
+            else { inp.value = ''; }
+            hitungBaris(tr);
+        }
+        document.querySelectorAll('.cekManual').forEach(function (c) {
+            c.addEventListener('change', function () { atur(c); });
+        });
+        document.querySelectorAll('.inputManual').forEach(function (i) {
+            i.addEventListener('input', function () { hitungBaris(i.closest('tr')); });
+        });
+        // baris yang sudah manual saat halaman dibuka: hitung ulang dari angka manualnya
+        document.querySelectorAll('tr.is-manual').forEach(function (tr) { hitungBaris(tr); });
+        document.getElementById('pilihSemuaManual').addEventListener('change', function () {
+            var on = this.checked;
+            document.querySelectorAll('.cekManual').forEach(function (c) { if (c.checked !== on) { c.checked = on; atur(c); } });
+        });
+        document.getElementById('btnTerapkanManual').addEventListener('click', function () {
+            var v = document.getElementById('hargaSekaligus').value, n = 0;
+            if (v === '' || isNaN(v)) { alert('Isi harga dulu.'); return; }
+            document.querySelectorAll('.cekManual').forEach(function (c) {
+                if (c.checked) { var i = c.closest('tr').querySelector('.inputManual'); i.value = v; hitungBaris(c.closest('tr')); n++; }
+            });
+            if (!n) alert('Centang minimal satu produk di kolom Manual.');
+        });
     })();
 </script>
 @endif
 @endsection
+
+@if($batch->isBelumFinal() && count($opsiProduk))
+@push('styles')
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<style>
+    .select2-container { max-width: 100%; }
+    .select2-container .select2-selection--single { height: 32px; border: 1px solid #d1d5db; border-radius: 0.5rem; background: #fff; }
+    .select2-container--default .select2-selection--single .select2-selection__rendered { line-height: 30px; font-size: 0.75rem; padding-left: 8px; padding-right: 24px; }
+    .select2-container--default .select2-selection--single .select2-selection__arrow { height: 30px; }
+    .select2-dropdown { border-radius: 0.5rem !important; border: 1px solid #e5e7eb !important; font-size: 0.75rem; min-width: 380px; }
+    .select2-container--default .select2-results__option--highlighted[aria-selected] { background: #162749; }
+</style>
+@endpush
+
+@push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.6.0/dist/jquery.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script>
+    (function () {
+        var opsi = @json($opsiProduk);
+        document.querySelectorAll('select.selProduk').forEach(function (sel) {
+            var f = document.createDocumentFragment();
+            opsi.forEach(function (o) { var op = document.createElement('option'); op.value = o.id; op.textContent = o.t; f.appendChild(op); });
+            sel.appendChild(f);
+        });
+        var $ = window.jQuery;
+        if (!$ || !$.fn.select2) { return; }
+        $('select.selProduk').each(function () {
+            $(this).select2({ width: '280px', dropdownAutoWidth: true, placeholder: 'Cari produk Master...', allowClear: false });
+        });
+    })();
+</script>
+@endpush
+@endif

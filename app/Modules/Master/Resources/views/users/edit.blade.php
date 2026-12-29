@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('title', 'Edit User')
 
@@ -56,15 +56,7 @@
         <!-- Akses Modul -->
         <div class="mb-6" id="moduleWrap">
             <label class="block mb-1 font-medium">Akses Modul</label>
-            <div class="border p-3 rounded-lg max-h-48 overflow-y-auto">
-                @foreach($modules as $m)
-                    <label class="flex items-center gap-2 mb-1">
-                        <input type="checkbox" name="modules[]" value="{{ $m->id }}"
-                               {{ $user->modules->contains($m->id) ? 'checked' : '' }}>
-                        {{ $m->name }}
-                    </label>
-                @endforeach
-            </div>
+            @include('master::users._modul_akses', ['tipe' => 'checkbox'])
             @error('modules')
                 <p class="text-red-500 text-sm">{{ $message }}</p>
             @enderror

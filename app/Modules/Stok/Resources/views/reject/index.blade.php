@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('title', 'Reject Management')
 
@@ -9,6 +9,12 @@
 @if(session('success'))
     <div class="bg-green-200 p-2 mb-3">
         {{ session('success') }}
+    </div>
+@endif
+
+@if(session('error'))
+    <div class="bg-red-200 p-2 mb-3">
+        {{ session('error') }}
     </div>
 @endif
 

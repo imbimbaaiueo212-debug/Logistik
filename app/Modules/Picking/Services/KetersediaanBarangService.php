@@ -3,6 +3,10 @@
 namespace App\Modules\Picking\Services;
 
 use App\Modules\Import\Services\ShopMatcher;
+use App\Modules\Order\Models\RealisasiBss;
+use App\Modules\Order\Models\RealisasiDlc;
+use App\Modules\Order\Models\RealisasiEbt;
+use App\Modules\Order\Models\RealisasiInv;
 use App\Modules\Order\Models\RealisasiLogistikAktif;
 use App\Modules\Order\Models\RealisasiLogistikPasif;
 use App\Modules\Order\Support\KategoriOrder;
@@ -170,6 +174,10 @@ class KetersediaanBarangService
             [ManualPicking::class,          'pickingItems', ['pesanan']],
             [RealisasiLogistikAktif::class, null,           ['nama_barang']],
             [RealisasiLogistikPasif::class, null,           ['nama_barang']],
+            [RealisasiDlc::class,           null,           ['nama_barang']],
+            [RealisasiEbt::class,           null,           ['nama_barang']],
+            [RealisasiInv::class,           null,           ['nama_barang']],
+            [RealisasiBss::class,           null,           ['nama_barang']],
         ];
     }
 
@@ -177,6 +185,11 @@ class KetersediaanBarangService
     private function barisAktif(): \Generator
     {
         foreach ($this->sumber() as [$model, $rel, $kolom]) {
+            // Tabel rumah baru belum punya kolom Persiapan sebelum SQL penyambung alur dijalankan
+            if (! \Illuminate\Support\Facades\Schema::hasColumn((new $model)->getTable(), 'status_persiapan')) {
+                continue;
+            }
+
             $q = $model::query()->where(function ($q) {
                 $q->whereNull('status_persiapan')->orWhere('status_persiapan', '!=', 'Sudah');
             })->where(function ($q) use ($rel, $kolom) {

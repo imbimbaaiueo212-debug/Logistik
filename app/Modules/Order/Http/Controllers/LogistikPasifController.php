@@ -666,9 +666,7 @@ public function syncLgFromBimbashop()
             $firstItem->ship_total ?? 0
         );
 
-        $statusKirim = $ongkir > 0
-            ? 'Dikirim'
-            : 'Diambil';
+        $statusKirim = \App\Modules\Order\Support\ShippingMethod::statusKirim($ongkir, $firstItem->shipping_method ?? null);
 
         // =====================================================
         // DATA HEADER
@@ -1238,6 +1236,16 @@ public function bulkActionLogistikPasif(Request $request)
             continue;
         }
 
+        // Kunci baris + transaksi per order: klik ganda / dua orang bersamaan tidak membuat Rekap dobel,
+        // dan status processed + Rekap + Picking tersimpan satu paket (gagal di tengah = batal semua).
+        DB::beginTransaction();
+        $terkunci = LogistikPasif::with('items.product')->whereKey($id)->lockForUpdate()->first();
+        if (! $terkunci || $terkunci->is_processed) {
+            DB::rollBack();
+            continue;
+        }
+        $logistik = $terkunci;
+
         $logistik->is_processed = true;
         $logistik->processed_at = $now;
 
@@ -1261,6 +1269,7 @@ public function bulkActionLogistikPasif(Request $request)
         // Masuk ke Rekap Aktual
         $this->buatRealisasiLogistik($logistik);
 
+        DB::commit();
         $successCount++;
     }
 

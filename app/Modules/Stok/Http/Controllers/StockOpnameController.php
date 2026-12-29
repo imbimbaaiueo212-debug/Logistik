@@ -115,7 +115,11 @@ class StockOpnameController extends Controller
             }
         }
 
-        $so->submit();
+        try {
+            $so->submit();
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('success', 'Disubmit');
     }
@@ -124,7 +128,11 @@ class StockOpnameController extends Controller
     {
         $so = StockOpname::findOrFail($id);
 
-        $so->approve();
+        try {
+            $so->approve();
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('success', 'Approved');
     }
@@ -175,7 +183,7 @@ class StockOpnameController extends Controller
         // Hanya boleh cancel jika masih draft / submitted (sesuaikan dengan status yang kamu pakai)
         if (!in_array($so->status, [
             StockOpname::STATUS_DRAFT,
-            // StockOpname::STATUS_SUBMITTED, // uncomment jika perlu
+            StockOpname::STATUS_SUBMITTED,   // yang sudah submit pun boleh dibatalkan, supaya gudang tidak beku selamanya
         ])) {
             throw new \Exception('Stock Opname tidak bisa dibatalkan pada status ini');
         }

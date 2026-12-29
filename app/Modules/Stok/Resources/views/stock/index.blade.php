@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.panel')
 
 @section('title', 'Stok Gudang')
 
@@ -41,7 +41,7 @@
             <tr class="border-t text-center">
                 <td class="p-2">{{ $s->warehouse->name ?? '-' }}</td>
                 <td class="p-2">{{ $s->product->name }}</td>
-                <td class="p-2">{{ $s->product->sku ?? '-' }}</td>
+                <td class="p-2">{{ $s->warehouse ? $s->warehouse->skuUntuk($s->product->sku) : ($s->product->sku ?? '-') }}</td>
                 <td class="p-2">{{ $s->product->jenis ?? '-' }}</td>
                 <td class="p-2 font-bold">{{ $s->qty }}</td>
                 <td class="p-2 text-blue-600 font-semibold">

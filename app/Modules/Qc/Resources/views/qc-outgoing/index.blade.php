@@ -12,7 +12,7 @@
         </div>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-5 gap-6">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-4 gap-6">
 
         {{-- Jakarta Aktif --}}
         <a href="{{ route('qc-outgoing.jakarta-aktif') }}" class="group">
@@ -37,7 +37,7 @@
         </a>
 
         {{-- InterVio (DLC) --}}
-        <a href="#" class="group">
+        <a href="{{ route('qc-outgoing.rumah', 'dlc') }}" class="group">
             <div class="bg-white rounded-3xl shadow p-8 hover:shadow-xl transition-all h-full">
                 <svg class="w-10 h-10 mb-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 3.5 19 6v6c0 4.5-3 7.5-7 8.5-4-1-7-4-7-8.5V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/>
@@ -48,13 +48,34 @@
         </a>
 
         {{-- English biMBA Talk --}}
-        <a href="#" class="group">
+        <a href="{{ route('qc-outgoing.rumah', 'ebt') }}" class="group">
             <div class="bg-white rounded-3xl shadow p-8 hover:shadow-xl transition-all h-full">
                 <svg class="w-10 h-10 mb-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 3.5 19 6v6c0 4.5-3 7.5-7 8.5-4-1-7-4-7-8.5V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/>
                 </svg>
                 <h3 class="text-2xl font-semibold mb-2">English biMBA Talk</h3>
                 <p class="text-gray-500 text-sm">QC Outgoing EBT</p>
+            </div>
+        </a>
+
+        {{-- Logistik Aktif / Pasif --}}
+        <a href="{{ route('qc-outgoing.rumah', 'logistik-aktif') }}" class="group">
+            <div class="bg-white rounded-3xl shadow p-8 hover:shadow-xl transition-all h-full">
+                <svg class="w-10 h-10 mb-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3.5 19 6v6c0 4.5-3 7.5-7 8.5-4-1-7-4-7-8.5V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/>
+                </svg>
+                <h3 class="text-2xl font-semibold mb-2">Logistik Aktif</h3>
+                <p class="text-gray-500 text-sm">QC Outgoing Logistik Aktif</p>
+            </div>
+        </a>
+
+        <a href="{{ route('qc-outgoing.rumah', 'logistik-pasif') }}" class="group">
+            <div class="bg-white rounded-3xl shadow p-8 hover:shadow-xl transition-all h-full">
+                <svg class="w-10 h-10 mb-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3.5 19 6v6c0 4.5-3 7.5-7 8.5-4-1-7-4-7-8.5V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/>
+                </svg>
+                <h3 class="text-2xl font-semibold mb-2">Logistik Pasif</h3>
+                <p class="text-gray-500 text-sm">QC Outgoing Logistik Pasif</p>
             </div>
         </a>
 

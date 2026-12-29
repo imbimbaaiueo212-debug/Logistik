@@ -318,6 +318,7 @@
         <p class="text-sm text-gray-700 font-medium mb-2 truncate">
             Halo, {{ Auth::user()->name ?? 'Admin' }}
         </p>
+        <a href="{{ route('2fa.index') }}" class="block text-center text-sm text-gray-600 hover:text-blue-600 mb-2">Keamanan 2FA</a>
         <a href="{{ route('logout') }}"
            onclick="event.preventDefault(); document.getElementById('logout-form').submit();"
            class="block text-center bg-red-600 hover:bg-red-700 px-4 py-2 rounded-xl text-sm font-medium text-white transition-all">

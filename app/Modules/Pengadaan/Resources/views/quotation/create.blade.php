@@ -14,13 +14,13 @@
 @endpush
 
 
-@section('title', 'Buat Quotation')
+@section('title', 'Buat Purchase Request')
 
 @section('content')
 
 <div class="bg-white p-6 rounded-2xl shadow">
 
-    <h2 class="text-xl font-bold mb-4">Buat Quotation</h2>
+    <h2 class="text-xl font-bold mb-4">Buat Purchase Request</h2>
 
     <form method="POST" action="{{ route('quotation.store') }}">
         @csrf
@@ -35,6 +35,14 @@
                     <option value="{{ $s->id }}">{{ $s->name }}</option>
                 @endforeach
             </select>
+        </div>
+
+        <!-- NO PR: muncul setelah supplier dipilih, tidak bisa diubah -->
+        <div class="mb-4">
+            <label>No PR</label>
+            <input type="text" id="noPr" value="" readonly tabindex="-1"
+                   data-nomor="{{ $nomorBaru }}" placeholder="Pilih supplier dulu"
+                   class="w-full border p-2 rounded bg-gray-100 text-gray-700 font-semibold cursor-not-allowed">
         </div>
 
         <!-- TANGGAL -->
@@ -108,6 +116,8 @@
     }
 @endphp
 <script>
+// pilihan supplier yang diingat browser saat kembali ke halaman ini
+window.addEventListener('pageshow', function () { var el = document.getElementById('supplier'); if (el.value) el.dispatchEvent(new Event('change')); });
 const petaProduk = @json($petaProduk);
 let products = [];
 
@@ -117,6 +127,8 @@ let products = [];
 document.getElementById('supplier').addEventListener('change', function () {
 
     let supplierId = this.value;
+    const noPr = document.getElementById('noPr');
+    noPr.value = supplierId ? noPr.dataset.nomor : '';
 
     if (!supplierId) {
         products = [];

@@ -241,6 +241,7 @@
         display: none; align-items: center; justify-content: center; background: none; border: 0; cursor: pointer;
     }
     #home-sidebar-mini + #home-sidebar-close { margin-left: 2px; }
+    #home-sidebar-mini svg { transition: transform .2s; }
     #home-sidebar-mini:hover { background-color: rgba(255,255,255,0.08); color: #fff; }
     @media (min-width: 1024px) {
         #home-sidebar-mini { display: flex; }
@@ -264,7 +265,10 @@
         body.hs-mini #home-sidebar .hs-logo-bar { justify-content: center; padding-left: 0; padding-right: 0; }
         body.hs-mini #home-sidebar #home-sidebar-mini { margin-left: 0; }
         body.hs-mini #home-sidebar nav { padding-left: 6px; padding-right: 6px; }
-        body.hs-mini #home-sidebar .hs-logout { font-size: 9px; padding-left: 0; padding-right: 0; }
+        body.hs-mini #home-sidebar .hs-logout { width: 40px; height: 40px; padding: 0; margin: 0 auto; border-radius: 12px; }
+        body.hs-mini #home-sidebar .hs-logout-wrap { padding-left: 0; padding-right: 0; }
+        /* panah ciutkan menghadap ke kanan saat sidebar sedang diciutkan (artinya: klik untuk melebarkan) */
+        body.hs-mini #home-sidebar #home-sidebar-mini svg { transform: rotate(180deg); }
     }
 </style>
 
@@ -300,11 +304,11 @@
 
     <?php
         // Lencana angka (khusus admin): pekerjaan yang menunggu. Di-cache 2 menit supaya ringan.
-        $__badge = ['jakarta' => 0, 'logistik' => 0, 'beli' => 0, 'jual' => 0];
+        $__badge = ['jakarta' => 0, 'logistik' => 0, 'beli' => 0, 'jual' => 0, 'item' => 0];
         if ($__u->isAdmin()) {
             try {
-                $__badge = \Illuminate\Support\Facades\Cache::remember('sidebar_lencana_v1', 120, function () {
-                    $h = ['jakarta' => 0, 'logistik' => 0, 'beli' => 0, 'jual' => 0];
+                $__badge = \Illuminate\Support\Facades\Cache::remember('sidebar_lencana_v3', 120, function () {
+                    $h = ['jakarta' => 0, 'logistik' => 0, 'beli' => 0, 'jual' => 0, 'item' => 0];
                     $skema = \Illuminate\Support\Facades\Schema::class;
                     $hitung = function (array $tabel) use ($skema) {
                         $n = 0;
@@ -321,6 +325,12 @@
                         $b = \Illuminate\Support\Facades\DB::table('penyesuaian_harga_batches');
                         $h['beli'] = (clone $b)->where('status', 'menunggu')->count();
                         $h['jual'] = (clone $b)->where('status', 'menunggu_jual')->count();
+                    }
+                    if ($skema::hasTable('items') && $skema::hasColumn('items', 'persetujuan')) {
+                        $h['item'] = \Illuminate\Support\Facades\DB::table('items')->where('persetujuan', 'menunggu')->count();
+                    }
+                    if ($skema::hasTable('item_update_usulan')) {
+                        $h['item'] += \Illuminate\Support\Facades\DB::table('item_update_usulan')->where('status', 'menunggu')->count();
                     }
                     return $h;
                 });
@@ -352,8 +362,8 @@
         </a>
 
         
-        <?php if($__u->role === 'admin' || $__u->role === 'gudang'): ?>
-        <a href="<?php echo e(route('dashboard')); ?>" class="hs-link <?php echo e(request()->routeIs('dashboard') ? 'active' : ''); ?>">
+        <?php if($__u->role === 'admin' || $__u->role === 'gudang' || $__u->hasModule('master_gudang')): ?>
+        <a href="<?php echo e(route('warehouses.index')); ?>" data-modul="master_gudang" class="hs-link <?php echo e(request()->routeIs('warehouses.*', 'dashboard') ? 'active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                 Master Gudang
@@ -373,9 +383,10 @@
         <?php endif; ?>
 
         
-        <?php if($__u->hasModule('suplier')): ?>
-        <?php $hsPembelianActive = request()->routeIs(['quotation.*', 'po.*', 'penerimaan-barang.*']); ?>
-        <button type="button" data-hs-toggle="#hs-pembelian" class="hs-toggle <?php echo e($hsPembelianActive ? 'open has-active' : ''); ?>">
+        <?php $hsPembelianBoleh = $__u->hasModule('suplier') || $__u->hasModule('pembelian') || $__u->isAdmin() || $__u->role === 'gudang'; ?>
+        <?php if($hsPembelianBoleh): ?>
+        <?php $hsPembelianActive = request()->routeIs(['quotation.*', 'po.*', 'penerimaan-barang.*', 'gr.*']); ?>
+        <button type="button" data-hs-toggle="#hs-pembelian" data-modul="pembelian" class="hs-toggle <?php echo e($hsPembelianActive ? 'open has-active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h14l-1.5 8H8L6 3H3"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg>
                 Pembelian
@@ -384,11 +395,47 @@
         </button>
         <div id="hs-pembelian" class="hs-sub <?php echo e($hsPembelianActive ? 'open' : ''); ?>">
             <div class="hs-sub-inner">
+                <?php if($__u->hasModule('suplier') || $__u->hasModule('pembelian')): ?>
                 <a href="<?php echo e(route('quotation.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('quotation.*') ? 'active' : ''); ?>">Purchase Request (PR)</a>
                 <a href="<?php echo e(route('po.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('po.*') ? 'active' : ''); ?>">Purchase Order (PO)</a>
-                <a href="<?php echo e(route('penerimaan-barang.tahun')); ?>" class="hs-sub-link <?php echo e(request()->routeIs(['penerimaan-barang.index', 'penerimaan-barang.tahun', 'penerimaan-barang.edit']) ? 'active' : ''); ?>">Penerimaan</a>
+                <?php endif; ?>
+                <a href="<?php echo e(route('gr.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('gr.*') ? 'active' : ''); ?>">Stok Masuk (Penerimaan)</a>
+                <?php if($__u->hasModule('suplier') || $__u->hasModule('pembelian')): ?>
                 <a href="<?php echo e(route('penerimaan-barang.daftar')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('penerimaan-barang.daftar', 'penerimaan-barang.arsip', 'penerimaan-barang.arsip.*') ? 'active' : ''); ?>">Rekap Penerimaan</a>
                 <a href="<?php echo e(route('penerimaan-barang.rekap')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('penerimaan-barang.rekap') ? 'active' : ''); ?>">Rekap Saldo per Bulan</a>
+                <?php endif; ?>
+            </div>
+        </div>
+        <?php endif; ?>
+
+        
+        <?php if($__u->isAdmin() || $__u->role === 'gudang' || $__u->hasModule('distribusi') || $__u->hasModule('stok_gudang')): ?>
+        <?php
+            $hsStokMenu = [
+                ['Transfer Gudang',         'transfer.index',          ['transfer.*']],
+                ['Distribusi',              'distribution.index',      ['distribution.*']],
+                ['Return Distribusi',       'return-distribution.index', ['return-distribution.*']],
+                ['Stok Gudang',             'stock.index',             ['stock.*', 'stock-movements.*']],
+                ['Kartu Stok',              'stock-card.index',        ['stock-card.*']],
+                ['Stok Opname',             'stock-opname.index',      ['stock-opname.*']],
+                ['Reject Management',       'reject.index',            ['reject.*']],
+            ];
+            $hsStokActive = collect($hsStokMenu)->contains(fn ($m) => request()->routeIs($m[2]));
+        ?>
+        <button type="button" data-hs-toggle="#hs-stok" data-modul="stok_gudang" class="hs-toggle <?php echo e($hsStokActive ? 'open has-active' : ''); ?>">
+            <span class="inline-flex items-center gap-2">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>
+                Stok &amp; Gudang
+            </span>
+            <svg class="hs-chevron <?php echo e($hsStokActive ? 'open' : ''); ?>" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <div id="hs-stok" class="hs-sub <?php echo e($hsStokActive ? 'open' : ''); ?>">
+            <div class="hs-sub-inner">
+                <?php $__currentLoopData = $hsStokMenu; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as [$hsLabel, $hsRoute, $hsPola]): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                    <?php if(\Illuminate\Support\Facades\Route::has($hsRoute)): ?>
+                    <a href="<?php echo e(route($hsRoute)); ?>" class="hs-sub-link <?php echo e(request()->routeIs($hsPola) ? 'active' : ''); ?>"><?php echo e($hsLabel); ?></a>
+                    <?php endif; ?>
+                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
             </div>
         </div>
         <?php endif; ?>
@@ -403,7 +450,7 @@
         <?php
             $hsUserActive = request()->routeIs(['user.export','unit-kemitraan.*','unit-kemitraan-user.*']);
         ?>
-        <button type="button" data-hs-toggle="#hs-user" class="hs-toggle <?php echo e($hsUserActive ? 'open has-active' : ''); ?>">
+        <button type="button" data-hs-toggle="#hs-user" data-modul="user" class="hs-toggle <?php echo e($hsUserActive ? 'open has-active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c0-3 2.4-5 5.5-5s5.5 2 5.5 5"/></svg>
                 User
@@ -419,29 +466,63 @@
         </div>
         <?php endif; ?>
 
+        
+        <?php if($__u->isAdmin()): ?>
+        <a href="<?php echo e(route('users.index')); ?>" class="hs-link <?php echo e(request()->routeIs('users.*') ? 'active' : ''); ?>">
+            <span class="inline-flex items-center gap-2">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9.5 12l2 2 3.5-4"/></svg>
+                User Aplikasi
+            </span>
+        </a>
+        <?php endif; ?>
+
         <?php if($__u->hasModule('produk')): ?>
         
         <?php
             $hsHargaActive = request()->routeIs(['penyesuaian-harga.*', 'penyesuaian-harga-jual.*']);
-            $hsProdukActive = request()->routeIs('products.*')
+            $hsProdukActive = request()->routeIs(['products.*', 'persetujuan-item.*'])
                 || (request()->routeIs('items.*') && ! request()->filled('supplier'))   // buat produk dari halaman supplier tidak menyalakan menu Produk
                 || $hsHargaActive;
         ?>
-        <button type="button" data-hs-toggle="#hs-produk" class="hs-toggle <?php echo e($hsProdukActive ? 'open has-active' : ''); ?>">
+        <button type="button" data-hs-toggle="#hs-produk" data-modul="produk" class="hs-toggle <?php echo e($hsProdukActive ? 'open has-active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="13" rx="1.5"/><path d="M8 7V5.5A2.5 2.5 0 0 1 10.5 3h3A2.5 2.5 0 0 1 16 5.5V7"/></svg>
-                Produk <?php echo $__bd($__badge['beli'] + $__badge['jual'], 'Penyesuaian harga menunggu ACC'); ?>
+                Produk <?php echo $__bd($__badge['beli'] + $__badge['jual'] + $__badge['item'], 'Menunggu ACC / persetujuan'); ?>
 
             </span>
             <svg class="hs-chevron <?php echo e($hsProdukActive ? 'open' : ''); ?>" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
         </button>
         <div id="hs-produk" class="hs-sub <?php echo e($hsProdukActive ? 'open' : ''); ?>">
             <div class="hs-sub-inner">
-                <a href="<?php echo e(route('items.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('items.*') && ! request()->filled('supplier') ? 'active' : ''); ?>">Item</a>
+                
+                <?php $hsItemActive = (request()->routeIs('items.*') && ! request()->filled('supplier')) || request()->routeIs('persetujuan-item.*'); $hsItemData = request()->routeIs('items.*') && ! request()->filled('supplier'); ?>
+                <button type="button" data-hs-toggle="#hs-item" class="hs-sub-toggle <?php echo e($hsItemActive ? 'open has-active' : ''); ?>">
+                    <span>Item <?php if($__u->isAdmin()): ?> <?php echo $__bd($__badge['item'], 'Item menunggu persetujuan'); ?> <?php endif; ?></span>
+                    <svg class="hs-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+                <div id="hs-item" class="hs-sub <?php echo e($hsItemActive ? 'open' : ''); ?>">
+                    <div class="hs-sub-inner">
+                        
+                        <?php $hsItemUpdate = request()->routeIs('items.perbarui'); $hsItemNew = $hsItemData && ! $hsItemUpdate; ?>
+                        <button type="button" data-hs-toggle="#hs-data-item" class="hs-sub-toggle <?php echo e($hsItemData ? 'open has-active' : ''); ?>">
+                            <span>Data Item</span>
+                            <svg class="hs-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                        <div id="hs-data-item" class="hs-sub <?php echo e($hsItemData ? 'open' : ''); ?>">
+                            <div class="hs-sub-inner">
+                                <a href="<?php echo e(route('items.index')); ?>" class="hs-sub-link <?php echo e($hsItemNew ? 'active' : ''); ?>">New Item</a>
+                                <a href="<?php echo e(route('items.perbarui')); ?>" class="hs-sub-link <?php echo e($hsItemUpdate ? 'active' : ''); ?>">Update Item</a>
+                            </div>
+                        </div>
+                        <?php if($__u->isAdmin()): ?>
+                        <a href="<?php echo e(route('persetujuan-item.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('persetujuan-item.*') ? 'active' : ''); ?>">Persetujuan Item <?php echo $__bd($__badge['item'], 'Item menunggu persetujuan'); ?></a>
+                        <?php endif; ?>
+                    </div>
+                </div>
                 <?php if($__u->isAdmin()): ?>
                 
                 <button type="button" data-hs-toggle="#hs-harga" class="hs-sub-toggle <?php echo e($hsHargaActive ? 'open has-active' : ''); ?>">
-                    <span>Penyesuaian Harga <?php echo $__bd($__badge['beli'] + $__badge['jual'], 'Menunggu ACC'); ?></span>
+                    <span>Quotation <?php echo $__bd($__badge['beli'] + $__badge['jual'], 'Menunggu ACC'); ?></span>
                     <svg class="hs-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
                 </button>
                 <div id="hs-harga" class="hs-sub <?php echo e($hsHargaActive ? 'open' : ''); ?>">
@@ -453,7 +534,7 @@
                     </div>
                 </div>
                 <?php endif; ?>
-                <a href="<?php echo e(route('products.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('products.*') ? 'active' : ''); ?>">Rekap</a>
+                <a href="<?php echo e(route('products.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('products.*') ? 'active' : ''); ?>">Rekap Produk Master</a>
             </div>
         </div>
         <?php endif; ?>
@@ -470,7 +551,7 @@
                 $hsDaftarSupplier = collect();   // gagal baca supplier tidak boleh merusak menu
             }
         ?>
-        <button type="button" data-hs-toggle="#hs-suplier" class="hs-toggle <?php echo e($hsSupActive ? 'open has-active' : ''); ?>">
+        <button type="button" data-hs-toggle="#hs-suplier" data-modul="suplier" class="hs-toggle <?php echo e($hsSupActive ? 'open has-active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 12 4l8.5 4.5-8.5 4.5-8.5-4.5Z"/><path d="M3.5 8.5v7L12 20l8.5-4.5v-7"/></svg>
                 Suplier
@@ -500,7 +581,7 @@
         <?php if($__u->hasModule('stokis')): ?>
         
         <?php $hsStokisActive = request()->routeIs('stokis.*', 'stokis-pasif.*'); ?>
-        <button type="button" data-hs-toggle="#hs-stokis" class="hs-toggle <?php echo e($hsStokisActive ? 'open has-active' : ''); ?>">
+        <button type="button" data-hs-toggle="#hs-stokis" data-modul="stokis" class="hs-toggle <?php echo e($hsStokisActive ? 'open has-active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5 12 4l8 6.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
                 Stokis
@@ -516,7 +597,7 @@
         <?php endif; ?>
 
         
-        <?php if($__u->hasModule('pemesanan') || $__u->hasModule('penjualan') || $__u->hasModule('persiapan') || $__u->hasModule('qc') || $__u->hasModule('distribusi')): ?>
+        <?php if($__u->hasModule('pemesanan') || $__u->hasModule('kasdana') || $__u->hasModule('penjualan') || $__u->hasModule('persiapan') || $__u->hasModule('qc') || $__u->hasModule('distribusi')): ?>
         <p class="hs-group-label">ADM OPS LOGISTIK</p>
         <?php endif; ?>
 
@@ -561,7 +642,7 @@
                 'order-manual-sertifikat.manual.create','order-manual-sertifikat.manual.create.*',
             ]);
         ?>
-        <button type="button" data-hs-toggle="#hs-pemesanan" class="hs-toggle <?php echo e($hsPemesananActive ? 'open has-active' : ''); ?>">
+        <button type="button" data-hs-toggle="#hs-pemesanan" data-modul="pemesanan" class="hs-toggle <?php echo e($hsPemesananActive ? 'open has-active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17"/><path d="M8 3v4M16 3v4"/></svg>
                 Pemesanan
@@ -648,24 +729,26 @@
                     </div>
                 </div>
 
-                <a href="<?php echo e(route('order-manual-modul.manual')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('order-manual-modul.manual','order-manual-modul.manual.*') ? 'active' : ''); ?>">Modul, ATK, Seragam & Lain-lain</a>
-                <a href="<?php echo e(route('order-manual-modul.import-pasif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('order-manual-modul.import-pasif','order-manual-modul.import-pasif.*') ? 'active' : ''); ?>">Order Pasif</a>
+                <a href="<?php echo e(route('order-manual-modul.manual')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('order-manual-modul.manual','order-manual-modul.manual.*') ? 'active' : ''); ?>">Order Manual</a>
+                <a href="<?php echo e(route('order-manual-modul.import-pasif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('order-manual-modul.import-pasif','order-manual-modul.import-pasif.*') ? 'active' : ''); ?>">Import Order Pasif</a>
                 <a href="<?php echo e(route('order-manual-modul.tanda-terima')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('order-manual-modul.tanda-terima','order-manual-modul.tanda-terima.*') ? 'active' : ''); ?>">Tanda Terima</a>
                 <a href="<?php echo e(route('order-manual-sertifikat.manual.create')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('order-manual-sertifikat.manual.create','order-manual-sertifikat.manual.create.*') ? 'active' : ''); ?>">Sertifikat</a>
             </div>
         </div>
         <?php endif; ?>
 
-        <?php if($__u->hasModule('penjualan')): ?>
+        <?php if($__u->hasModule('kasdana') || $__u->hasModule('penjualan')): ?>
         
         <?php $hsKasdanaActive = request()->routeIs(['import.casdana', 'import.casdana.*']); ?>
-        <a href="<?php echo e(route('import.casdana')); ?>" class="hs-link <?php echo e($hsKasdanaActive ? 'active' : ''); ?>">
+        <a href="<?php echo e(route('import.casdana')); ?>" data-modul="kasdana" class="hs-link <?php echo e($hsKasdanaActive ? 'active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M3.5 10h17"/><path d="M7 15h3"/></svg>
                 Kasdana
             </span>
         </a>
+        <?php endif; ?>
 
+        <?php if($__u->hasModule('penjualan')): ?>
         
         <?php
             $hsJakartaActive = request()->routeIs([
@@ -684,9 +767,10 @@
             ]);
             $hsRekapPjActive = request()->routeIs('penjualan.rekap', 'penjualan.rekap.*');
             $hsUnitAktifActive = request()->routeIs('order-manual-modul.rekap-unit-aktif');
-            $hsPenjualanActive = $hsJakartaActive || $hsLogistikActive || $hsRekapPjActive || $hsUnitAktifActive;
+            $hsSouvenirActive = request()->routeIs('souvenir.*');
+            $hsPenjualanActive = $hsJakartaActive || $hsLogistikActive || $hsRekapPjActive || $hsUnitAktifActive || $hsSouvenirActive;
         ?>
-        <button type="button" data-hs-toggle="#hs-penjualan" class="hs-toggle <?php echo e($hsPenjualanActive ? 'open has-active' : ''); ?>">
+        <button type="button" data-hs-toggle="#hs-penjualan" data-modul="penjualan" class="hs-toggle <?php echo e($hsPenjualanActive ? 'open has-active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><circle cx="12" cy="12" r="2.4"/></svg>
                 Penjualan <?php echo $__bd($__badge['jakarta'] + $__badge['logistik'], 'Order menunggu admin'); ?>
@@ -697,14 +781,25 @@
         <div id="hs-penjualan" class="hs-sub <?php echo e($hsPenjualanActive ? 'open' : ''); ?>">
             <div class="hs-sub-inner">
                 
-                <a href="<?php echo e(route('penjualan.jakarta')); ?>" class="hs-sub-link <?php echo e($hsJakartaActive ? 'active' : ''); ?>">Jakarta <?php echo $__bd($__badge['jakarta'], 'Order menunggu admin'); ?></a>
+                <?php $hsPusatActive = $hsJakartaActive || $hsLogistikActive; ?>
+                <button type="button" data-hs-toggle="#hs-orderan-pusat" class="hs-sub-toggle <?php echo e($hsPusatActive ? 'open has-active' : ''); ?>">
+                    <span>Orderan Pusat <?php echo $__bd($__badge['jakarta'] + $__badge['logistik'], 'Order menunggu admin'); ?></span>
+                    <svg class="hs-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+                <div id="hs-orderan-pusat" class="hs-sub <?php echo e($hsPusatActive ? 'open' : ''); ?>">
+                    <div class="hs-sub-inner">
+                        <a href="<?php echo e(route('penjualan.jakarta')); ?>" class="hs-sub-link <?php echo e($hsJakartaActive ? 'active' : ''); ?>">Jakarta <?php echo $__bd($__badge['jakarta'], 'Order menunggu admin'); ?></a>
+                        <a href="<?php echo e(route('penjualan.logistik')); ?>" class="hs-sub-link <?php echo e($hsLogistikActive ? 'active' : ''); ?>">Logistik <?php echo $__bd($__badge['logistik'], 'Order menunggu admin'); ?></a>
+                    </div>
+                </div>
                 
-                <a href="<?php echo e(route('penjualan.logistik')); ?>" class="hs-sub-link <?php echo e($hsLogistikActive ? 'active' : ''); ?>">Logistik <?php echo $__bd($__badge['logistik'], 'Order menunggu admin'); ?></a>
-                
-                <a href="<?php echo e(route('penjualan.rekap')); ?>" class="hs-sub-link <?php echo e($hsRekapPjActive && ! request()->routeIs('penjualan.rekap.tahun', 'penjualan.rekap.arsip', 'penjualan.rekap.arsip.*') ? 'active' : ''); ?>">Rekap Penjualan</a>
+                <a href="<?php echo e(route('penjualan.rekap')); ?>" class="hs-sub-link <?php echo e($hsRekapPjActive && ! request()->routeIs('penjualan.rekap.tahun', 'penjualan.rekap.arsip', 'penjualan.rekap.arsip.*', 'penjualan.rekap.stokis*') ? 'active' : ''); ?>">Rekap Penjualan</a>
+                <a href="<?php echo e(route('penjualan.rekap.stokis')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('penjualan.rekap.stokis*') ? 'active' : ''); ?>">Rekap per Stokis</a>
                 <a href="<?php echo e(route('penjualan.rekap.tahun')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('penjualan.rekap.tahun', 'penjualan.rekap.arsip', 'penjualan.rekap.arsip.*') ? 'active' : ''); ?>">Daftar Rekap</a>
                 
                 <a href="<?php echo e(route('order-manual-modul.rekap-unit-aktif')); ?>" class="hs-sub-link <?php echo e($hsUnitAktifActive ? 'active' : ''); ?>">Rekap Unit Aktif</a>
+                
+                <a href="<?php echo e(route('souvenir.index')); ?>" class="hs-sub-link <?php echo e($hsSouvenirActive ? 'active' : ''); ?>">Serah Terima Souvenir</a>
             </div>
         </div>
         <?php endif; ?>
@@ -712,7 +807,7 @@
         <?php if($__u->hasModule('persiapan')): ?>
             
             <?php $hsPersiapanActive = request()->routeIs('picking.*'); ?>
-            <button type="button" data-hs-toggle="#hs-persiapan" class="hs-toggle <?php echo e($hsPersiapanActive ? 'open has-active' : ''); ?>">
+            <button type="button" data-hs-toggle="#hs-persiapan" data-modul="persiapan" class="hs-toggle <?php echo e($hsPersiapanActive ? 'open has-active' : ''); ?>">
                 <span class="inline-flex items-center gap-2">
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5Z"/><path d="M4 8.5 12 13l8-4.5"/></svg>
                     Persiapan
@@ -723,8 +818,10 @@
                 <div class="hs-sub-inner">
                     <a href="<?php echo e(route('picking.jakarta.aktif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('picking.jakarta.aktif') ? 'active' : ''); ?>">Jakarta Aktif</a>
                     <a href="<?php echo e(route('picking.logistik.aktif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('picking.logistik.aktif', 'picking.logistik.aktif.*') ? 'active' : ''); ?>">Logistik Aktif</a>
-                    <a href="<?php echo e(route('picking.jakarta.pasif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('picking.jakarta.pasif') ? 'active' : ''); ?>">Jakarta Pasif</a>
+                    <a href="<?php echo e(route('picking.jakarta.pasif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('picking.jakarta.pasif') && ! in_array(strtoupper((string) request('jenis')), ['DLC', 'EBT', 'INV', 'BSS'], true) ? 'active' : ''); ?>">Jakarta Pasif</a>
                     <a href="<?php echo e(route('picking.logistik.pasif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('picking.logistik.pasif', 'picking.logistik.pasif.*') ? 'active' : ''); ?>">Logistik Pasif</a>
+                    <a href="<?php echo e(route('picking.jakarta.pasif', ['jenis' => 'DLC'])); ?>" class="hs-sub-link <?php echo e(request()->routeIs('picking.jakarta.pasif') && strtoupper((string) request('jenis')) === 'DLC' ? 'active' : ''); ?>">InterVio (DLC)</a>
+                    <a href="<?php echo e(route('picking.jakarta.pasif', ['jenis' => 'EBT'])); ?>" class="hs-sub-link <?php echo e(request()->routeIs('picking.jakarta.pasif') && strtoupper((string) request('jenis')) === 'EBT' ? 'active' : ''); ?>">English biMBA Talk</a>
                     <a href="<?php echo e(route('picking.barang.index')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('picking.barang.*') ? 'active' : ''); ?>">Barang Datang (Majalah/Kalender)</a>
                 </div>
             </div>
@@ -733,7 +830,7 @@
         <?php if($__u->hasModule('qc')): ?>
         
         <?php $hsQcActive = request()->routeIs('qc-outgoing.*'); ?>
-        <button type="button" data-hs-toggle="#hs-qc" class="hs-toggle <?php echo e($hsQcActive ? 'open has-active' : ''); ?>">
+        <button type="button" data-hs-toggle="#hs-qc" data-modul="qc" class="hs-toggle <?php echo e($hsQcActive ? 'open has-active' : ''); ?>">
             <span class="inline-flex items-center gap-2">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 19 6v6c0 4.5-3 7.5-7 8.5-4-1-7-4-7-8.5V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>
                 QC
@@ -744,8 +841,9 @@
             <div class="hs-sub-inner">
                 <a href="<?php echo e(route('qc-outgoing.jakarta-aktif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('qc-outgoing.jakarta-aktif') ? 'active' : ''); ?>">Jakarta Aktif</a>
                 <a href="<?php echo e(route('qc-outgoing.jakarta-pasif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('qc-outgoing.jakarta-pasif') ? 'active' : ''); ?>">Jakarta Pasif</a>
-                <div class="hs-soon">InterVio (DLC) <span class="hs-badge-soon">segera</span></div>
-                <div class="hs-soon">English biMBA Talk <span class="hs-badge-soon">segera</span></div>
+                <?php $__currentLoopData = ['dlc' => 'InterVio (DLC)', 'ebt' => 'English biMBA Talk', 'logistik-aktif' => 'Logistik Aktif', 'logistik-pasif' => 'Logistik Pasif']; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $hsKodeAlur => $hsLabelAlur): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                    <a href="<?php echo e(route('qc-outgoing.rumah', $hsKodeAlur)); ?>" class="hs-sub-link <?php echo e(request()->routeIs('qc-outgoing.rumah') && request()->route('sumber') === $hsKodeAlur ? 'active' : ''); ?>"><?php echo e($hsLabelAlur); ?></a>
+                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
                 <a href="<?php echo e(route('qc-outgoing.order-manual')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('qc-outgoing.order-manual') ? 'active' : ''); ?>">Order Manual</a>
             </div>
         </div>
@@ -759,7 +857,7 @@
     $hsServiceActive = request()->routeIs('distribution-order.*') && request()->filled('ekspedisi');
     $hsDistribusiActive = $hsPackingActive || $hsEkspedisiActive || $hsServiceActive;
 ?>
-<button type="button" data-hs-toggle="#hs-distribusi" class="hs-toggle <?php echo e($hsDistribusiActive ? 'open has-active' : ''); ?>">
+<button type="button" data-hs-toggle="#hs-distribusi" data-modul="distribusi" class="hs-toggle <?php echo e($hsDistribusiActive ? 'open has-active' : ''); ?>">
     <span class="inline-flex items-center gap-2">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16V7a1 1 0 0 1 1-1h9v10"/><path d="M13 10h4l4 3.5V16h-2"/><circle cx="7.5" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg>
         Distribusi
@@ -778,8 +876,9 @@
             <div class="hs-sub-inner">
                 <a href="<?php echo e(route('packing.jakarta.aktif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('packing.jakarta.aktif') ? 'active' : ''); ?>">Jakarta Aktif</a>
                 <a href="<?php echo e(route('packing.jakarta-pasif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('packing.jakarta-pasif') ? 'active' : ''); ?>">Jakarta Pasif</a>
-                <div class="hs-soon">InterVio (DLC) <span class="hs-badge-soon">segera</span></div>
-                <div class="hs-soon">English biMBA Talk <span class="hs-badge-soon">segera</span></div>
+                <?php $__currentLoopData = ['dlc' => 'InterVio (DLC)', 'ebt' => 'English biMBA Talk', 'logistik-aktif' => 'Logistik Aktif', 'logistik-pasif' => 'Logistik Pasif']; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $hsKodeAlur => $hsLabelAlur): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                    <a href="<?php echo e(route('packing.rumah', $hsKodeAlur)); ?>" class="hs-sub-link <?php echo e(request()->routeIs('packing.rumah') && request()->route('sumber') === $hsKodeAlur ? 'active' : ''); ?>"><?php echo e($hsLabelAlur); ?></a>
+                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
                 <a href="<?php echo e(route('packing.order-manual')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('packing.order-manual') ? 'active' : ''); ?>">Order Manual</a>
             </div>
         </div>
@@ -793,8 +892,9 @@
             <div class="hs-sub-inner">
                 <a href="<?php echo e(route('distribution-order.jakarta-aktif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('distribution-order.jakarta-aktif') && !request()->filled('ekspedisi') ? 'active' : ''); ?>">Jakarta Aktif</a>
                 <a href="<?php echo e(route('distribution-order.jakarta-pasif')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('distribution-order.jakarta-pasif') && !request()->filled('ekspedisi') ? 'active' : ''); ?>">Jakarta Pasif</a>
-                <div class="hs-soon">InterVio (DLC) <span class="hs-badge-soon">segera</span></div>
-                <div class="hs-soon">English biMBA Talk <span class="hs-badge-soon">segera</span></div>
+                <?php $__currentLoopData = ['dlc' => 'InterVio (DLC)', 'ebt' => 'English biMBA Talk', 'logistik-aktif' => 'Logistik Aktif', 'logistik-pasif' => 'Logistik Pasif']; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $hsKodeAlur => $hsLabelAlur): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                    <a href="<?php echo e(route('distribution-order.rumah', $hsKodeAlur)); ?>" class="hs-sub-link <?php echo e(request()->routeIs('distribution-order.rumah') && request()->route('sumber') === $hsKodeAlur ? 'active' : ''); ?>"><?php echo e($hsLabelAlur); ?></a>
+                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
                 <a href="<?php echo e(route('distribution-order.manual')); ?>" class="hs-sub-link <?php echo e(request()->routeIs('distribution-order.manual') && !request()->filled('ekspedisi') ? 'active' : ''); ?>">Manual</a>
             </div>
         </div>
@@ -829,7 +929,7 @@
     </nav>
 
     
-    <div class="border-t p-4 shrink-0" style="border-color: rgba(255,255,255,0.08);">
+    <div class="hs-logout-wrap border-t p-4 shrink-0" style="border-color: rgba(255,255,255,0.08);">
         <p class="hs-sapa text-sm text-white/80 font-medium mb-2 truncate">
             Halo, <?php echo e(Auth::user()->name ?? 'Admin'); ?>
 
@@ -837,14 +937,81 @@
 
         <form method="POST" action="<?php echo e(route('logout')); ?>">
             <?php echo csrf_field(); ?>
-            <button type="submit"
-                    class="hs-logout block w-full text-center px-4 py-2 rounded-xl text-sm font-medium text-white transition-all cursor-pointer hover:brightness-110 active:scale-95"
+            <button type="submit" title="Keluar dari aplikasi" aria-label="Keluar"
+                    class="hs-logout flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-all cursor-pointer hover:brightness-110 active:scale-95"
                     style="background:#E85D2A;">
-                LOGOUT
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+                <span class="hs-t">Logout</span>
             </button>
         </form>
     </div>
 </aside>
+
+<?php
+    // Pembatasan menu per user (pilihan submenu di Akses Modul). Admin tidak pernah dibatasi.
+    $__batasMenu = (! $__u->isAdmin() && method_exists($__u, 'batasMenu')) ? $__u->batasMenu() : [];
+?>
+<script>window.HS_BATAS = <?php echo json_encode((object) $__batasMenu, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;</script>
+<script>
+/* Sidebar = sumber data pilihan akses. window.HsMenu.pohon() membaca sidebar apa adanya (dipakai halaman Akses Modul);
+   window.HS_BATAS (dari server) menyembunyikan submenu yang tidak diizinkan untuk user ini. */
+(function () {
+    const isi = document.getElementById('hs-isi');
+    if (!isi) return;
+    const teks = el => { const c = el.cloneNode(true); c.querySelectorAll('.hs-badge-n, .hs-bintang, svg').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+    const kunci = a => { try { const u = new URL(a.getAttribute('href'), location.origin); return u.pathname + u.search; } catch (e) { return ''; } };
+    const target = b => { const sel = b.getAttribute('data-hs-toggle'); return sel ? document.querySelector(sel) : null; };
+
+    function jalan(node, keluar, sudah) {
+        Array.prototype.forEach.call(node.children, function (c) {
+            if (c.matches('a.hs-sub-link')) { keluar.push({ label: teks(c), path: kunci(c) }); }
+            else if (c.matches('.hs-sub-label')) { keluar.push({ judul: teks(c) }); }
+            else if (c.matches('[data-hs-toggle]')) {
+                const t = target(c); const g = { label: teks(c), anak: [] };
+                if (t) { sudah.add(t); jalan(t, g.anak, sudah); }
+                keluar.push(g);
+            } else if (!sudah.has(c)) { jalan(c, keluar, sudah); }
+        });
+    }
+
+    window.HsMenu = {
+        pohon: function () {
+            const hasil = [];
+            isi.querySelectorAll('[data-modul]').forEach(function (el) {
+                const n = { modul: el.getAttribute('data-modul'), label: teks(el), anak: [] };
+                const t = el.matches('[data-hs-toggle]') ? target(el) : null;
+                if (t) { jalan(t, n.anak, new Set([t])); }
+                hasil.push(n);
+            });
+            return hasil;
+        }
+    };
+
+    const batas = window.HS_BATAS || {};
+    Object.keys(batas).forEach(function (m) {
+        const boleh = new Set(batas[m]);
+        isi.querySelectorAll('[data-modul="' + m + '"]').forEach(function (top) {
+            const t = top.matches('[data-hs-toggle]') ? target(top) : null;
+            if (!t) return;
+            t.querySelectorAll('a.hs-sub-link').forEach(function (a) { if (!boleh.has(kunci(a))) a.remove(); });
+            const kosong = box => !box.querySelector('a.hs-sub-link');
+            // buang grup yang sudah kosong, dari yang terdalam
+            Array.from(t.querySelectorAll('[data-hs-toggle]')).reverse().forEach(function (b) {
+                const k = target(b); if (k && kosong(k)) { k.remove(); b.remove(); }
+            });
+            // buang judul bagian (mis. "Entry Manual") yang tidak punya isi lagi
+            t.querySelectorAll('.hs-sub-inner').forEach(function (inner) {
+                let adaIsi = false;
+                Array.from(inner.children).reverse().forEach(function (c) {
+                    if (c.matches('.hs-sub-label')) { if (!adaIsi) c.remove(); adaIsi = false; }
+                    else if (c.matches('a, button, .hs-sub')) { adaIsi = true; }
+                });
+            });
+            if (kosong(t)) { t.remove(); top.remove(); }
+        });
+    });
+})();
+</script>
 
 <script>
 (function () {
@@ -1048,14 +1215,7 @@
         });
     }
 
-    // ===== 7. Halaman terakhir dibuka =====
-    const aktif = isi.querySelector('a.hs-sub-link.active') || isi.querySelector('a.hs-link.active');
-    let terakhir = baca('terakhir', []);
-    if (aktif) {
-        const h = kunci(aktif);
-        terakhir = [{ h: h, t: bersih(aktif), p: induk(aktif) }].concat(terakhir.filter(x => x.h !== h)).slice(0, 6);
-        tulis('terakhir', terakhir);
-    }
+    // (daftar "Terakhir dibuka" sudah dihapus; hanya Favorit yang tersisa)
 
     function baris(x, denganBintang) {
         const a = document.createElement('a'); a.href = x.h;
@@ -1078,8 +1238,6 @@
             pintas.appendChild(g);
         };
         if (fav.length) grup('FAVORIT', fav, true);
-        const lain = terakhir.filter(x => !(aktif && x.h === kunci(aktif))).slice(0, 4);
-        if (lain.length) grup('TERAKHIR DIBUKA', lain, false);
     }
     pasangBintang(); gambar();
     if (cari) cari.addEventListener('input', () => { pintas.style.display = cari.value.trim() ? 'none' : ''; });
@@ -1100,9 +1258,9 @@
         m.type = 'button'; m.id = 'home-sidebar-mini'; m.title = 'Ciutkan jadi ikon (Ctrl+B)'; m.setAttribute('aria-label', 'Ciutkan menu');
         m.innerHTML = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 17l-5-5 5-5M20 17l-5-5 5-5"/></svg>';
         tutup.parentNode.insertBefore(m, tutup);
-        const atur = v => { document.body.classList.toggle('hs-mini', v); tulis('mini', v); };
+        const atur = v => { document.body.classList.toggle('hs-mini', v); tulis('mini', v); m.title = v ? 'Lebarkan menu (Ctrl+B)' : 'Ciutkan jadi ikon (Ctrl+B)'; m.setAttribute('aria-label', v ? 'Lebarkan menu' : 'Ciutkan menu'); };
         m.addEventListener('click', () => atur(!document.body.classList.contains('hs-mini')));
-        if (window.innerWidth >= 1024 && baca('mini', false)) document.body.classList.add('hs-mini');
+        if (window.innerWidth >= 1024 && baca('mini', false)) atur(true);
         // klik menu bertingkat saat mode ikon: lebarkan sidebar dulu
         nav.addEventListener('click', e => {
             if (document.body.classList.contains('hs-mini') && e.target.closest('.hs-toggle')) atur(false);

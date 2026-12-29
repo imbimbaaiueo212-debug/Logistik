@@ -36,7 +36,7 @@
     @if($hasil === null && $status === 'sent' && $aksi === 'approve')
         <table class="w-full text-sm border mb-4">
             <thead class="bg-gray-100">
-                <tr><th class="p-2 text-left">Supplier penerima PO</th><th class="p-2 text-left">Email</th></tr>
+                <tr><th class="p-2 text-left">Supplier</th><th class="p-2 text-left">Email</th></tr>
             </thead>
             <tbody>
                 <tr class="border-t">
@@ -45,7 +45,7 @@
                         @if(!empty($emailSupplier))
                             {{ $emailSupplier }}
                         @else
-                            <span class="text-amber-700">Belum diisi &mdash; PO tidak bisa dikirim otomatis</span>
+                            <span class="text-amber-700">Belum diisi &mdash; PO nanti tidak bisa dikirim lewat email</span>
                         @endif
                     </td>
                 </tr>
@@ -56,17 +56,8 @@
     @if($hasil === 'approve')
         <div class="rounded-xl bg-green-50 border border-green-200 text-green-800 p-4">
             <b>Purchase Request disetujui.</b>
-            @if(!empty($poId))
-                PO <b>#{{ $poId }}</b> sudah dibuat otomatis.
-            @else
-                PO belum berhasil dibuat otomatis{{ !empty($poError) ? ' (' . $poError . ')' : '' }}. Buat dari menu Purchase Request dengan tombol Convert PO.
-            @endif
-            Pemberitahuan sudah dikirim lewat email.
-            @if(!empty($kirimSupplier))
-                <div class="mt-2 {{ $kirimSupplier['status'] === 'terkirim' ? 'text-green-800' : 'text-amber-700' }}">
-                    {{ $kirimSupplier['pesan'] }}
-                </div>
-            @endif
+            Token: <b class="font-mono tracking-widest">{{ $token ?? '-' }}</b>.
+            Buat PO di menu Purchase Order dengan No PR dan token ini.
         </div>
     @elseif($hasil === 'reject')
         <div class="rounded-xl bg-red-50 border border-red-200 text-red-800 p-4">
@@ -82,7 +73,7 @@
             <p class="mb-2 text-sm">
                 Anda akan
                 @if($aksi === 'approve') <b class="text-green-700">MENYETUJUI</b> @else <b class="text-red-700">MENOLAK</b> @endif
-                Purchase Request ini.@if($aksi === 'approve') PO akan langsung dibuat dan dikirim ke email supplier.@endif
+                Purchase Request ini.@if($aksi === 'approve') Token akan dibuat untuk pembuatan PO.@endif
             </p>
             <label class="block text-sm text-gray-600 mb-1">Catatan (opsional)</label>
             <textarea name="catatan" rows="3" maxlength="500" class="w-full border rounded-lg p-2 text-sm mb-3"></textarea>

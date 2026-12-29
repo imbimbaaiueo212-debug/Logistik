@@ -245,52 +245,12 @@ class PenjualanController extends Controller
     // =====================================================================
     public function syncJakartaBatch(Request $request)
     {
-        @set_time_limit(0);
-        @ini_set('memory_limit', '1024M');
-
         $langkah = (string) $request->input('langkah');
-        $setelah = $request->input('setelah');
-        $limit   = 50;
 
         try {
-            if ($langkah === 'mulai') {
-                // Rapikan data lama: wallet -> DEPOSIT, other -> LICENSI (sebelumnya MANUAL)
-                foreach (array_map(fn ($r) => RumahJakarta::header($r), RumahJakarta::SEMUA) as $kelas) {
-                    try {
-                        $kelas::where('status_pembayaran', 'MANUAL')->whereRaw("LOWER(TRIM(jenis_bank)) = 'wallet'")->update(['status_pembayaran' => 'DEPOSIT']);
-                        $kelas::where('status_pembayaran', 'MANUAL')->whereRaw("LOWER(TRIM(jenis_bank)) = 'other'")->update(['status_pembayaran' => 'LICENSI']);
-                    } catch (\Throwable $e) {
-                        \Log::warning('Backfill status bayar gagal: ' . $e->getMessage());
-                    }
-                }
-
-                return response()->json(['ok' => true, 'selesai' => true]);
-            }
-
-            if ($langkah === 'jkt' || $langkah === 'pasif') {
-                $kontroler = $langkah === 'jkt'
-                    ? app(JakartaAktifController::class)
-                    : app(JakartaPasifController::class);
-                $kontroler->batasSync = ['setelah' => $setelah, 'limit' => $limit];
-
-                $langkah === 'jkt'
-                    ? $kontroler->syncJktFromBimbashop()
-                    : $kontroler->syncJktPasifFromBimbashop();
-
-                session()->forget(['success', 'error']);
-
-                return response()->json(['ok' => true] + $kontroler->hasilBatch);
-            }
-
-            if ($langkah === 'puw') {
-                app(\App\Modules\Kalender\Http\Controllers\KalenderPuwController::class)->syncKeJakartaAktif();
-                $pesan = session('success');
-                session()->forget(['success', 'error']);
-
-                return response()->json(['ok' => true, 'selesai' => true, 'pesan' => $pesan ?: 'Selesai.']);
-            }
-
-            return response()->json(['ok' => false, 'pesan' => 'Langkah tidak dikenal.'], 422);
+            return response()->json(app(\App\Modules\Order\Services\SyncBatchRunner::class)->jakarta($langkah, $request->input('setelah')));
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['ok' => false, 'pesan' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
             \Log::error("Sync Jakarta batch ({$langkah}) gagal: " . $e->getMessage());
 
@@ -304,26 +264,12 @@ class PenjualanController extends Controller
     // =====================================================================
     public function syncLogistikBatch(Request $request)
     {
-        @set_time_limit(0);
-        @ini_set('memory_limit', '1024M');
-
         $langkah = (string) $request->input('langkah');
-        $setelah = $request->input('setelah');
 
         try {
-            if (! in_array($langkah, ['aktif', 'pasif'], true)) {
-                return response()->json(['ok' => false, 'pesan' => 'Langkah tidak dikenal.'], 422);
-            }
-
-            $kontroler = $langkah === 'aktif'
-                ? app(LogistikAktifController::class)
-                : app(LogistikPasifController::class);
-            $kontroler->batasSync = ['setelah' => $setelah, 'limit' => 50];
-            $kontroler->syncLgFromBimbashop();
-
-            session()->forget(['success', 'error']);
-
-            return response()->json(['ok' => true] + $kontroler->hasilBatch);
+            return response()->json(app(\App\Modules\Order\Services\SyncBatchRunner::class)->logistik($langkah, $request->input('setelah')));
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['ok' => false, 'pesan' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
             \Log::error("Sync Logistik batch ({$langkah}) gagal: " . $e->getMessage());
 

@@ -91,11 +91,9 @@ public function syncManualFromBimbashopCasdana(?array $daftarOrderIdDiberi = nul
         // =================================================
         // 2. Cari Casdana (buang prefix "ID" jika ada)
         // =================================================
-        $casdana = CasdanaTransaction::where(function ($q) use ($orderId) {
-                $q->where('invoice_number', $orderId)
-                  ->orWhere('invoice_number', 'ID' . $orderId)
-                  ->orWhere('invoice_number', 'like', '%' . $orderId . '%');
-            })
+        // Cocok persis (memakai index unik invoice_number). LIKE '%id%' dulu memindai seluruh tabel untuk SETIAP order
+        // dan bisa salah cocok (877596 ikut mencocokkan 1877596).
+        $casdana = CasdanaTransaction::whereIn('invoice_number', [(string) $orderId, 'ID' . $orderId])
             ->latest('id')
             ->first();
 

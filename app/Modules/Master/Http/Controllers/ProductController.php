@@ -32,7 +32,7 @@ class ProductController extends Controller
         | Semua filter mengikuti nilai master produk secara langsung.
         */
 
-        $query = Product::rekap()->with(['hargaBatch.supplier', 'penyesuaianRows', 'barisBatchTerakhir.batch.supplier']);
+        $query = Product::rekap()->with(['hargaBatch.supplier', 'penyesuaianRows.batch', 'barisBatchTerakhir.batch.supplier', 'barisBeliBelumJual', 'suppliers']);
 
         if (!empty($jenis)) {
             $query->where('jenis', $jenis);

@@ -22,7 +22,7 @@ class DistributionController extends Controller
 
     public function create()
     {
-        $warehouses = Warehouse::all();
+        $warehouses = Warehouse::operasional()->get();
         return view('distribusi::distribution.create', compact('warehouses'));
     }
 
@@ -69,58 +69,30 @@ class DistributionController extends Controller
         return view('distribusi::distribution.show', compact('distribution'));
     }
 
-    public function approve($id)
+    public function approve($id, \App\Modules\Stok\Services\StockService $stok)
     {
-        $distribution = Distribution::with('items')->findOrFail($id);
+        try {
+            DB::transaction(function () use ($id, $stok) {
 
-        if ($distribution->status != 'pending') {
-            return back()->with('error', 'Sudah diproses');
-        }
+                $distribution = Distribution::with('items')->lockForUpdate()->findOrFail($id);
 
-        DB::transaction(function () use ($distribution) {
-
-            foreach ($distribution->items as $item) {
-
-                $stock = Stock::where('warehouse_id', $distribution->warehouse_id)
-                    ->where('product_id', $item->product_id)
-                    ->first();
-
-                if (!$stock || $stock->qty < $item->qty) {
-                    throw new \Exception("Stok tidak cukup");
+                if ($distribution->status != 'pending') {
+                    throw new \Exception('Sudah diproses');
                 }
 
-                // 🔥 SIMPAN BEFORE
-                $stockBefore = $stock->qty;
+                foreach ($distribution->items as $item) {
+                    // keluar lewat StockService: cek stok, kunci baris, cek freeze, catat movement
+                    $stok->stockOut($item->product_id, $distribution->warehouse_id, $item->qty, $distribution->id);
+                }
 
-                // 🔥 KURANGI STOK
-                $stock->qty -= $item->qty;
-                $stock->save();
-
-                // 🔥 AFTER
-                $stockAfter = $stock->qty;
-
-                // 🔥 SIMPAN MOVEMENT
-                StockMovement::create([
-                    'product_id' => $item->product_id,
-                    'warehouse_id' => $distribution->warehouse_id,
-                    'qty' => $item->qty,
-                    'type' => 'out',
-                    'reference_id' => $distribution->id,
-
-                    // 🔥 TAMBAHKAN INI
-                    'reference_type' => 'Distribution',
-
-                    // 🔥 INI YANG KURANG
-                    'stock_before' => $stockBefore,
-                    'stock_after' => $stockAfter
+                $distribution->update([
+                    'status' => 'approved',
+                    'approved_at' => now()
                 ]);
-                            }
-
-            $distribution->update([
-                'status' => 'approved',
-                'approved_at' => now()
-            ]);
-        });
+            });
+        } catch (\Exception $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('success', 'Distribusi disetujui');
     }
@@ -141,7 +113,7 @@ class DistributionController extends Controller
     public function edit($id)
 {
     $distribution = Distribution::with('items.product')->findOrFail($id);
-    $warehouses = Warehouse::all();
+    $warehouses = Warehouse::operasional()->get();
 
     // ❌ tidak boleh edit kalau sudah approve
     if ($distribution->status != 'pending') {

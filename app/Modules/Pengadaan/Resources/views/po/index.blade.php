@@ -26,6 +26,10 @@
         </a>
     </div>
 
+    @if(isset($prSiap))
+        @include('pengadaan::po._dari_pr')
+    @endif
+
     <table class="w-full border">
         <thead class="bg-gray-100">
             <tr>

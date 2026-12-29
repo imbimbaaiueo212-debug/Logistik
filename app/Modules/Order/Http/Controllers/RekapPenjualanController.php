@@ -37,6 +37,9 @@ class RekapPenjualanController extends Controller
     /** kode Stokis Pasif Shop (SMG/SBY/SGN/YYK) yang ikut dihitung pada mode Excel; kosong = tidak ada */
     private array $kodePasif = [];
 
+    /** true = rekap dikelompokkan per Stokis (Nama Unit), bukan per produk */
+    private bool $perStokis = false;
+
     private const KODE_SHOP = ['SMG', 'SBY', 'SGN', 'YYK'];
 
     /** Kode stokis pada akhir SKU (-SRG1, -TNG3, ...): order ber-SKU ini bukan B1A/produk JKT/JKTP/LG */
@@ -530,6 +533,82 @@ class RekapPenjualanController extends Controller
         return view('order::penjualan.rekap', $this->olahRekap($request));
     }
 
+    /** Rekap per Stokis: baris = stokis (Nama Unit), kolom = bulan; filter sama dengan Rekap Penjualan. */
+    public function indexStokis(Request $request)
+    {
+        $this->perStokis = true;
+
+        return view('order::penjualan.rekap', $this->olahRekap($request));
+    }
+
+    public function excelStokis(Request $request)
+    {
+        if (! class_exists(\PhpOffice\PhpSpreadsheet\Spreadsheet::class)) {
+            return back()->with('error', 'Pembuat Excel belum terpasang (paket maatwebsite/excel / phpoffice/phpspreadsheet).');
+        }
+        @ini_set('memory_limit', '512M');
+        $this->perStokis = true;
+        $d = $this->olahRekap($request);
+        $kol = range($d['dari'], $d['sampai']);
+        $huruf = fn (int $n) => \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($n);
+
+        $buku = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $ws = $buku->getActiveSheet();
+        $ws->setTitle('Per Stokis');
+        $ws->setCellValue('A1', 'biMBA-AIUEO Logistik');
+        $ws->setCellValue('A2', 'Rekap Penjualan per Stokis ' . $d['labelTotal'] . ' (' . $d['namaSumber'] . ')');
+        $ws->getStyle('A1')->getFont()->setBold(true)->getColor()->setRGB('E85D2A');
+        $ws->getStyle('A2')->getFont()->setBold(true)->setSize(13);
+
+        $kepala = ['No', 'Stokis (Nama Unit)', 'No Cab'];
+        foreach ($kol as $m) {
+            $kepala[] = $d['namaBulan'][$m];
+        }
+        array_push($kepala, 'Total Qty', 'Total Rupiah', 'Jumlah Order');
+        foreach ($kepala as $i => $t) {
+            $ws->setCellValue([$i + 1, 4], $t);
+        }
+        $r = 5;
+        foreach ($d['baris'] as $i => $b) {
+            $c = 1;
+            $ws->setCellValue([$c++, $r], $i + 1);
+            $ws->setCellValue([$c++, $r], $b['label']);
+            $ws->setCellValue([$c++, $r], $b['nama']);
+            foreach ($kol as $m) {
+                $ws->setCellValue([$c++, $r], (int) ($b['bulan'][$m] ?? 0));
+            }
+            $ws->setCellValue([$c++, $r], (int) $b['total']);
+            $ws->setCellValue([$c++, $r], (float) $b['nilai']);
+            $ws->setCellValue([$c++, $r], (int) ($b['jml_order'] ?? 0));
+            $r++;
+        }
+        $c = 3;
+        $ws->setCellValue([$c++, $r], 'TOTAL');
+        foreach ($kol as $m) {
+            $ws->setCellValue([$c++, $r], (int) ($d['totalBulan'][$m] ?? 0));
+        }
+        $ws->setCellValue([$c++, $r], (int) array_sum($d['totalBulan']));
+        $ws->setCellValue([$c++, $r], (float) $d['totalNilai']);
+        $ws->setCellValue([$c++, $r], (int) ($d['totalOrder'] ?? 0));
+        $nKol = count($kepala);
+        $ws->getStyle('A4:' . $huruf($nKol) . '4')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+        $ws->getStyle('A4:' . $huruf($nKol) . '4')->getFill()->setFillType('solid')->getStartColor()->setRGB('162749');
+        $ws->getStyle('A' . $r . ':' . $huruf($nKol) . $r)->getFont()->setBold(true);
+        $ws->getStyle('D5:' . $huruf($nKol) . $r)->getNumberFormat()->setFormatCode('#,##0');
+        $ws->getColumnDimension('B')->setWidth(36);
+        $ws->getColumnDimension('C')->setWidth(12);
+        for ($k = 4; $k <= $nKol; $k++) {
+            $ws->getColumnDimension($huruf($k))->setWidth(14);
+        }
+        $ws->freezePane('D5');
+
+        return response()->streamDownload(function () use ($buku) {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($buku))->save('php://output');
+        }, 'Rekap-Penjualan-per-Stokis-' . $d['tahun'] . '.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
     public function pdf(Request $request)
     {
         @ini_set('memory_limit', '512M');
@@ -862,6 +941,21 @@ class RekapPenjualanController extends Controller
                 }
             }
 
+            if ($this->perStokis) {
+                $namaStokis = trim((string) $b->billing_company) !== '' ? trim((string) $b->billing_company) : trim($b->billing_first_name . ' ' . $b->billing_last_name);
+                $kunci = mb_strtoupper($namaStokis) . '|' . $bln;
+                if (! isset($agg[$kunci])) {
+                    $agg[$kunci] = (object) [
+                        'lbl' => $namaStokis, 'sku' => '', 'nama' => trim((string) $b->billing_last_name),
+                        'kategori' => '', 'jenis' => '', 'bln' => $bln, 'qty' => 0, 'rp' => 0.0, 'ids' => [], 'jml_order' => 0,
+                    ];
+                }
+                $agg[$kunci]->ids[$oid] = true;
+                $agg[$kunci]->jml_order = count($agg[$kunci]->ids);
+                $agg[$kunci]->qty += $qty * $isi;
+                $agg[$kunci]->rp += (float) $b->item_price * $qty;
+                continue;
+            }
             $kunci = $lbl . '|' . $sku . '|' . $bln;
             if (! isset($agg[$kunci])) {
                 $agg[$kunci] = (object) [
@@ -1073,21 +1167,34 @@ class RekapPenjualanController extends Controller
                 $q->whereRaw($bayarSql);
             }
 
+            if ($this->perStokis) {
+                // per Stokis: kelompok = Nama Unit (cadangan: perusahaan penagihan), keterangan = No Cab
+                $stokisSql = "COALESCE(NULLIF(TRIM(h.nama_unit),''), NULLIF(TRIM(h.billing_company),''), '(tanpa nama unit)')";
+                $rows = $q->selectRaw("$stokisSql as lbl, '' as sku, MAX(NULLIF(TRIM(h.billing_last_name),'')) as nama, '' as kategori, '' as jenis, MONTH($tgl) as bln, SUM(i.qty * $isiSql) as qty, SUM($rpSql) as rp, COUNT(DISTINCT h.id) as jml_order")
+                    ->groupByRaw('lbl, bln')
+                    ->get();
+            } else {
             $rows = $q->selectRaw("i.label as lbl, i.sku as sku, MAX(i.nama_produk) as nama, MAX(p.kategori) as kategori, MAX(p.jenis) as jenis, MONTH($tgl) as bln, SUM(i.qty * $isiSql) as qty, SUM($rpSql) as rp")
                 ->groupByRaw('i.label, i.sku, bln')
                 ->get();
+            }
             }
 
             foreach ($rows as $r) {
                 $kode = trim((string) $r->lbl) !== '' ? trim((string) $r->lbl) : trim((string) $r->sku);
                 if ($kode === '') {
-                    $kode = '(tanpa label)';
+                    $kode = $this->perStokis ? '(tanpa nama unit)' : '(tanpa label)';
                 }
-                $p = &$produk[$kode];
+                // per Stokis: huruf besar/kecil dianggap sama (nama yang sama dari tabel Jakarta dan Logistik digabung)
+                $kunciP = $this->perStokis ? mb_strtoupper($kode) : $kode;
+                $p = &$produk[$kunciP];
                 if (! isset($p)) {
-                    $p = ['label' => $kode, 'nama' => (string) $r->nama, 'kategori' => (string) $r->kategori, 'jenis' => (string) $r->jenis, 'bulan' => [], 'rp' => []];
+                    $p = ['label' => $kode, 'nama' => (string) $r->nama, 'kategori' => (string) $r->kategori, 'jenis' => (string) $r->jenis, 'bulan' => [], 'rp' => [], 'ord' => []];
                 }
                 $m = (int) $r->bln;
+                if ($this->perStokis) {
+                    $p['ord'][$m] = ($p['ord'][$m] ?? 0) + (int) ($r->jml_order ?? 0);
+                }
                 $p['bulan'][$m] = ($p['bulan'][$m] ?? 0) + (int) $r->qty;
                 $p['rp'][$m] = ($p['rp'][$m] ?? 0) + (float) $r->rp;
                 if ($p['nama'] === '' && $r->nama) {
@@ -1104,7 +1211,7 @@ class RekapPenjualanController extends Controller
         }
 
         // mode Excel: pemakaian Staterkit (diisi manual) ikut dijumlahkan ke qty produk, seperti TOTAL JUAL di Excel
-        if ($modeExcel && in_array($pilih, ['', 'jakarta'], true) && Schema::hasTable('rekap_staterkit')) {
+        if (! $this->perStokis && $modeExcel && in_array($pilih, ['', 'jakarta'], true) && Schema::hasTable('rekap_staterkit')) {
             $sk = DB::table('rekap_staterkit')->where('tahun', $tahun)->whereBetween('bulan', [$dari, $sampai])->get();
             if ($sk->isNotEmpty()) {
                 $prod = Product::whereIn('label', $sk->pluck('label')->unique()->all())->get()->keyBy('label');
@@ -1145,7 +1252,9 @@ class RekapPenjualanController extends Controller
         foreach ($produk as $p) {
             $total = 0;
             $nilai = 0.0;
+            $p['jml_order'] = 0;
             foreach ($kolBulan as $m) {
+                $p['jml_order'] += (int) ($p['ord'][$m] ?? 0);
                 $total += (int) ($p['bulan'][$m] ?? 0);
                 $nilai += (float) ($p['rp'][$m] ?? 0);
                 $totalBulan[$m] += (int) ($p['bulan'][$m] ?? 0);
@@ -1160,7 +1269,12 @@ class RekapPenjualanController extends Controller
             $p['rp_rata'] = $nilai / $jumlahBulan;
             $baris[] = $p;
         }
-        usort($baris, fn ($a, $b) => strnatcasecmp($a['label'], $b['label']));
+        if ($this->perStokis) {
+            // stokis dengan penjualan terbesar di atas
+            usort($baris, fn ($a, $b) => [$b['total'], $a['label']] <=> [$a['total'], $b['label']]);
+        } else {
+            usort($baris, fn ($a, $b) => strnatcasecmp($a['label'], $b['label']));
+        }
 
         $totalNilai = array_sum($totalRp);
         $labelTotal = (($dari === 1 && $sampai === 12) ? '' : ($dari === $sampai ? $namaBulan[$dari] : $namaBulan[$dari] . ' - ' . $namaBulan[$sampai]) . ' ') . $tahun;
@@ -1218,6 +1332,8 @@ class RekapPenjualanController extends Controller
             'labelTotal'  => $labelTotal,
             'tidakOrder'  => $tidakOrder,
             'tidakQty'    => $tidakQty,
+            'perStokis'   => $this->perStokis,
+            'totalOrder'  => array_sum(array_column($baris, 'jml_order')),
         ];
     }
 }
